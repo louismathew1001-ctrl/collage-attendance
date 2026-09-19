@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: college-attendance-system
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_BACKEND
+        value: postgres
+      - key: USE_POSTGRES_READS
+        value: "true"
+      - key: DEMO_MODE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
