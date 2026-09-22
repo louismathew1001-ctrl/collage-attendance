@@ -9,7 +9,8 @@ import { StudentDashboard } from './components/StudentDashboard.tsx';
 import { SecurityAuditModal } from './components/SecurityAuditModal.tsx';
 import { LoginPage } from './components/LoginPage.tsx';
 import { AccessDeniedView } from './components/AccessDeniedView.tsx';
-import { ShieldCheck, Lock } from 'lucide-react';
+import { ChangePasswordScreen } from './components/ChangePasswordScreen.tsx';
+import { ShieldCheck } from 'lucide-react';
 import { User } from './types.ts';
 
 function getAuthorizedPathForUser(user: User | null): string {
@@ -159,6 +160,19 @@ const MainLayout: React.FC = () => {
   // 2. Authenticated user visited `/login` or root `/`:
   // Automatically redirect to their assigned dashboard path
   const userAuthorizedPath = getAuthorizedPathForUser(currentUser);
+
+  // 2b. Mandatory Password Initialization / Change:
+  // If user has mustChangePassword flag set, force password change screen before granting dashboard access
+  if (currentUser.mustChangePassword) {
+    return (
+      <ChangePasswordScreen
+        onSuccess={() => {
+          navigate(userAuthorizedPath);
+        }}
+      />
+    );
+  }
+
   if (currentPath === '/' || currentPath === '/login') {
     // Sync URL immediately and render their authorized view
     if (currentPath !== userAuthorizedPath) {

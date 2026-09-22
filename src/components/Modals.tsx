@@ -7,7 +7,6 @@ import {
   Faculty,
   AttendanceStatus,
   ExamAssessment,
-  FacultyLeaveApplication,
   StudentAcademicReport,
   TeacherRecordDetails,
   CLASS_YEAR_DIVISIONS,
@@ -15,19 +14,9 @@ import {
 } from '../types.ts';
 import {
   X,
-  Check,
   AlertCircle,
-  Calendar,
-  BookOpen,
-  Users,
   Award,
-  Clock,
-  CheckCircle2,
-  XCircle,
   AlertTriangle,
-  GraduationCap,
-  Building2,
-  Briefcase,
 } from 'lucide-react';
 import { AttendanceTrendChart } from './AttendanceTrendChart.tsx';
 import { StudentAttendanceCalendar } from './StudentAttendanceCalendar.tsx';

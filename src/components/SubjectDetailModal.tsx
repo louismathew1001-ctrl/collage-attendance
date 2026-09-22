@@ -8,8 +8,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Calendar,
-  Clock,
-  GraduationCap,
 } from 'lucide-react';
 
 interface SubjectDetailModalProps {

@@ -27,6 +27,12 @@ export function mapUserRowToSafeUser(row: typeof schema.users.$inferSelect): Use
     facultyId: row.facultyId || undefined,
     studentId: row.studentId || undefined,
     isActive: row.isActive,
+    accountStatus: (row.accountStatus as any) || (row.isActive ? 'ACTIVE' : 'INACTIVE'),
+    mustChangePassword: Boolean(row.mustChangePassword),
+    credentialsIssuedAt: row.credentialsIssuedAt ? row.credentialsIssuedAt.toISOString() : undefined,
+    credentialsIssuedBy: row.credentialsIssuedBy || undefined,
+    passwordChangedAt: row.passwordChangedAt ? row.passwordChangedAt.toISOString() : undefined,
+    lastLoginAt: row.lastLoginAt ? row.lastLoginAt.toISOString() : undefined,
   };
 }
 
@@ -247,7 +253,7 @@ export async function deleteSessionInPg(token: string): Promise<boolean> {
   if (!token) return false;
   const pg = getDb();
   try {
-    const res = await pg.delete(schema.sessions).where(eq(schema.sessions.token, token));
+    await pg.delete(schema.sessions).where(eq(schema.sessions.token, token));
     return true;
   } catch (err: any) {
     console.error('[AUTH] Error deleting session from PG:', err.message);

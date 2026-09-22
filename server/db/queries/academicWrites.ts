@@ -4,10 +4,8 @@ import * as schema from '../schema.ts';
 import {
   FacultyAttendanceRecord,
   ExamAssessment,
-  MarkResult,
   FacultyLeaveApplication,
   AppNotification,
-  User,
 } from '../../../src/types.ts';
 
 // ----------------------------------------------------

@@ -1,6 +1,6 @@
 import { getDb } from '../connection.ts';
 import * as schema from '../schema.ts';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, desc } from 'drizzle-orm';
 import { FacultyLeaveApplication, User, LeaveStatus } from '../../../src/types.ts';
 
 export function mapLeaveRow(

@@ -14,3 +14,5 @@ export * from './auth.ts';
 export * from './attendanceWrites.ts';
 export * from './academicWrites.ts';
 export * from './personnelWrites.ts';
+export * from './auditLog.ts';
+export * from './credentials.ts';

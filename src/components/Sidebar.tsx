@@ -14,9 +14,9 @@ import {
   ShieldCheck,
   Layers,
   FileText,
-  Lock,
   LogOut,
   X,
+  KeyRound,
 } from 'lucide-react';
 import { User } from '../types.ts';
 
@@ -34,6 +34,7 @@ export function getNavItemsForUser(user: User | null): NavItem[] {
       { id: 'departments', label: 'Departments', icon: Building2 },
       { id: 'faculty', label: 'Faculty Directory', icon: Users },
       { id: 'students', label: 'Student Directory', icon: GraduationCap },
+      { id: 'credentials', label: 'Credential Desk', icon: KeyRound },
       { id: 'student-attendance', label: 'Student Attendance', icon: CalendarCheck },
       { id: 'faculty-attendance', label: 'Faculty Attendance', icon: UserCheck },
       { id: 'exams', label: 'Exams & Results', icon: Award },
@@ -45,6 +46,7 @@ export function getNavItemsForUser(user: User | null): NavItem[] {
       { id: 'overview', label: 'Dept Overview', icon: LayoutDashboard },
       { id: 'teachers', label: 'Dept Teachers', icon: Users },
       { id: 'students', label: 'Dept Students', icon: GraduationCap },
+      { id: 'credentials', label: 'Dept Credentials', icon: KeyRound },
       { id: 'classes', label: 'Classes & Sections', icon: Layers },
       { id: 'subjects', label: 'Curriculum Subjects', icon: BookOpen },
       { id: 'student-attendance', label: 'Student Attendance', icon: CalendarCheck },
@@ -61,6 +63,7 @@ export function getNavItemsForUser(user: User | null): NavItem[] {
       { id: 'classes', label: 'My Classes', icon: Layers },
       { id: 'subjects', label: 'My Subjects', icon: BookOpen },
       { id: 'students', label: 'My Students', icon: GraduationCap },
+      { id: 'credentials', label: 'Class Credentials', icon: KeyRound },
       { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
       { id: 'exams', label: 'Exams & Marks', icon: Award },
       { id: 'my-attendance', label: 'My Attendance', icon: Clock },

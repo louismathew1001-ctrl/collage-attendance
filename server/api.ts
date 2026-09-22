@@ -24,25 +24,31 @@ async function getAuthenticatedUser(req: Request): Promise<User | null> {
       if (sessionUser && sessionUser.isActive !== false) return sessionUser;
     }
 
-    // Fallback for automated test suites / test headers
-    const userIdHeader = req.headers['x-user-id'] as string;
-    const usernameHeader = req.headers['x-username'] as string;
+    // In production, strictly require cryptographic session tokens.
+    // Development-only fallback for automated local CLI testing when explicitly configured.
+    const allowDevImpersonation =
+      process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_IMPERSONATION === 'true';
 
-    if (userIdHeader) {
-      const user = await pgQueries.getUserByIdFromPg(userIdHeader);
-      if (user && user.isActive !== false) return user;
-    }
-    if (usernameHeader) {
-      const user = await pgQueries.getUserByUsernameFromPg(usernameHeader);
-      if (user && user.isActive !== false) return user;
-    }
+    if (allowDevImpersonation) {
+      const userIdHeader = req.headers['x-user-id'] as string;
+      const usernameHeader = req.headers['x-username'] as string;
 
-    const userParam = req.query.as_user as string;
-    if (userParam) {
-      const user =
-        (await pgQueries.getUserByUsernameFromPg(userParam)) ||
-        (await pgQueries.getUserByIdFromPg(userParam));
-      if (user && user.isActive !== false) return user;
+      if (userIdHeader) {
+        const user = await pgQueries.getUserByIdFromPg(userIdHeader);
+        if (user && user.isActive !== false) return user;
+      }
+      if (usernameHeader) {
+        const user = await pgQueries.getUserByUsernameFromPg(usernameHeader);
+        if (user && user.isActive !== false) return user;
+      }
+
+      const userParam = req.query.as_user as string;
+      if (userParam) {
+        const user =
+          (await pgQueries.getUserByUsernameFromPg(userParam)) ||
+          (await pgQueries.getUserByIdFromPg(userParam));
+        if (user && user.isActive !== false) return user;
+      }
     }
 
     return null;
@@ -54,22 +60,27 @@ async function getAuthenticatedUser(req: Request): Promise<User | null> {
     if (sessionUser) return sessionUser;
   }
 
-  const userIdHeader = req.headers['x-user-id'] as string;
-  const usernameHeader = req.headers['x-username'] as string;
+  const allowDevImpersonationLegacy =
+    process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_IMPERSONATION === 'true';
 
-  if (userIdHeader) {
-    const user = db.getUserById(userIdHeader);
-    if (user && user.isActive !== false) return user;
-  }
-  if (usernameHeader) {
-    const user = db.getUserByUsername(usernameHeader);
-    if (user && user.isActive !== false) return user;
-  }
+  if (allowDevImpersonationLegacy) {
+    const userIdHeader = req.headers['x-user-id'] as string;
+    const usernameHeader = req.headers['x-username'] as string;
 
-  const userParam = req.query.as_user as string;
-  if (userParam) {
-    const user = db.getUserByUsername(userParam) || db.getUserById(userParam);
-    if (user && user.isActive !== false) return user;
+    if (userIdHeader) {
+      const user = db.getUserById(userIdHeader);
+      if (user && user.isActive !== false) return user;
+    }
+    if (usernameHeader) {
+      const user = db.getUserByUsername(usernameHeader);
+      if (user && user.isActive !== false) return user;
+    }
+
+    const userParam = req.query.as_user as string;
+    if (userParam) {
+      const user = db.getUserByUsername(userParam) || db.getUserById(userParam);
+      if (user && user.isActive !== false) return user;
+    }
   }
 
   return null;
@@ -125,7 +136,15 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
         return;
       }
 
-      if (account.isActive === false) {
+      if (account.accountStatus === 'PENDING') {
+        res.status(403).json({
+          error: 'Your profile has been created and is pending administrative review. Login credentials have not been issued yet.',
+          code: 'ACCOUNT_PENDING',
+        });
+        return;
+      }
+
+      if (account.isActive === false || account.accountStatus === 'INACTIVE' || account.accountStatus === 'REJECTED') {
         res.status(403).json({
           error: 'Your account is deactivated. Please contact the college administration.',
           code: 'ACCOUNT_INACTIVE',
@@ -137,6 +156,18 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
       if (!isMatch) {
         res.status(401).json({ error: 'Invalid email/username or password.' });
         return;
+      }
+
+      // Update lastLoginAt
+      const now = new Date();
+      account.lastLoginAt = now;
+      try {
+        const { getDb } = await import('./db/connection.ts');
+        const schema = await import('./db/schema.ts');
+        const { eq } = await import('drizzle-orm');
+        await getDb().update(schema.users).set({ lastLoginAt: now }).where(eq(schema.users.id, account.id));
+      } catch (err: any) {
+        console.warn('[AUTH] Note on updating lastLoginAt:', err.message);
       }
 
       const safeUser = pgQueries.mapUserRowToSafeUser(account);
@@ -218,8 +249,249 @@ apiRouter.all('/auth/logout', async (req: Request, res: Response) => {
   res.json({ success: true, message: 'Logged out successfully.' });
 });
 
-// List personas for fast demo switching (only Principal retained)
-apiRouter.get('/auth/personas', async (req: Request, res: Response) => {
+// Self-service change password for authenticated users
+apiRouter.post('/auth/change-password', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  const { currentPassword, newPassword, confirmPassword } = req.body;
+
+  if (!currentPassword || !newPassword || !confirmPassword) {
+    res.status(400).json({ error: 'Current password, new password, and confirmation are required.' });
+    return;
+  }
+
+  if (newPassword !== confirmPassword) {
+    res.status(400).json({ error: 'New password and confirmation password do not match.' });
+    return;
+  }
+
+  if (newPassword.trim().length < 10) {
+    res.status(400).json({ error: 'New password must be at least 10 characters long.' });
+    return;
+  }
+
+  try {
+    await pgQueries.changeOwnPasswordInPg(user.id, currentPassword, newPassword);
+    res.json({ success: true, message: 'Password changed successfully.' });
+  } catch (err: any) {
+    const msg = err.message || '';
+    if (msg.includes('INVALID_CURRENT_PASSWORD')) {
+      res.status(401).json({ error: 'Current temporary or existing password is incorrect.' });
+      return;
+    }
+    if (msg.includes('WEAK_PASSWORD')) {
+      res.status(400).json({ error: 'Password must be at least 10 characters long.' });
+      return;
+    }
+    if (msg.includes('SAME_PASSWORD')) {
+      res.status(400).json({ error: 'New password cannot be the same as your current temporary password.' });
+      return;
+    }
+    console.error('[API] Change password error:', msg);
+    res.status(500).json({ error: 'Failed to update password. Please try again.' });
+  }
+});
+
+// ----------------------------------------------------
+// CREDENTIAL MANAGEMENT ENDPOINTS (Catholicate College)
+// ----------------------------------------------------
+
+// List credentials (Principal: college-wide; HOD: own dept; Class Teacher: own class students)
+apiRouter.get('/credentials', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role === 'STUDENT') {
+    res.status(403).json({ error: 'Access denied: Students cannot access credential management.' });
+    return;
+  }
+
+  const { departmentId, year, classId, role, status, search } = req.query;
+
+  try {
+    const list = await pgQueries.getCredentialSummariesFromPg(user, {
+      departmentId: departmentId as string,
+      year: year ? parseInt(year as string, 10) : undefined,
+      classId: classId as string,
+      role: role as string,
+      status: status as string,
+      search: search as string,
+    });
+    res.json({ success: true, credentials: list });
+  } catch (err: any) {
+    const msg = err.message || '';
+    if (msg.includes('FORBIDDEN_DEPARTMENT')) {
+      res.status(403).json({ error: 'Access denied: HODs may only access credentials for their own department.' });
+      return;
+    }
+    console.error('[API] Error fetching credentials:', msg);
+    res.status(500).json({ error: 'Failed to fetch credentials.' });
+  }
+});
+
+// Forgotten username lookup (Displays usernames without revealing or resetting passwords)
+apiRouter.get('/credentials/username-lookup', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role === 'STUDENT') {
+    res.status(403).json({ error: 'Access denied: Students cannot perform administrative username lookup.' });
+    return;
+  }
+
+  const query = (req.query.query as string) || '';
+  if (!query.trim()) {
+    res.json({ success: true, results: [] });
+    return;
+  }
+
+  try {
+    const results = await pgQueries.lookupUsernamesFromPg(user, query);
+    res.json({ success: true, results });
+  } catch (err: any) {
+    console.error('[API] Username lookup error:', err.message);
+    res.status(500).json({ error: 'Failed to look up usernames.' });
+  }
+});
+
+// Password reset: Generates new secure temporary password, revokes active sessions, logs audit
+apiRouter.post('/credentials/reset-password', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role === 'STUDENT') {
+    res.status(403).json({ error: 'Access denied: Students cannot reset passwords.' });
+    return;
+  }
+
+  const { targetUserId, reason } = req.body;
+  if (!targetUserId) {
+    res.status(400).json({ error: 'Target user ID is required for password reset.' });
+    return;
+  }
+
+  try {
+    const { temporaryPassword, slip } = await pgQueries.resetPasswordInPg(user, targetUserId, reason);
+    res.json({
+      success: true,
+      message: 'Password reset successfully. A new temporary password has been generated.',
+      temporaryPassword,
+      slip,
+    });
+  } catch (err: any) {
+    const msg = err.message || '';
+    if (msg.includes('FORBIDDEN')) {
+      res.status(403).json({ error: msg.replace('FORBIDDEN: ', '') });
+      return;
+    }
+    if (msg.includes('NOT_FOUND')) {
+      res.status(404).json({ error: 'User account not found.' });
+      return;
+    }
+    console.error('[API] Reset password error:', msg);
+    res.status(500).json({ error: 'Failed to reset password.' });
+  }
+});
+
+// Account approval & credential issuance
+apiRouter.post('/credentials/approve', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role === 'STUDENT' || (user.role === 'FACULTY' && user.facultyPosition !== 'HOD')) {
+    res.status(403).json({ error: 'Access denied: Only Principal and HODs can approve accounts.' });
+    return;
+  }
+
+  const { userId } = req.body;
+  if (!userId) {
+    res.status(400).json({ error: 'User ID is required for account approval.' });
+    return;
+  }
+
+  try {
+    const { temporaryPassword, slip } = await pgQueries.approveAndIssueCredentialsInPg(user, userId);
+    res.json({
+      success: true,
+      message: 'Account approved and initial login credentials issued successfully.',
+      temporaryPassword,
+      slip,
+    });
+  } catch (err: any) {
+    const msg = err.message || '';
+    if (msg.includes('ALREADY_ISSUED')) {
+      res.status(400).json({ error: 'Account credentials have already been issued. If password was lost, use RESET PASSWORD.' });
+      return;
+    }
+    if (msg.includes('FORBIDDEN')) {
+      res.status(403).json({ error: msg.replace('FORBIDDEN: ', '') });
+      return;
+    }
+    console.error('[API] Approval error:', msg);
+    res.status(500).json({ error: 'Failed to approve account.' });
+  }
+});
+
+// Reject pending registration application
+apiRouter.post('/credentials/reject', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role === 'STUDENT' || (user.role === 'FACULTY' && user.facultyPosition !== 'HOD')) {
+    res.status(403).json({ error: 'Access denied: Only Principal and HODs can reject accounts.' });
+    return;
+  }
+
+  const { userId, reason } = req.body;
+  if (!userId) {
+    res.status(400).json({ error: 'User ID is required.' });
+    return;
+  }
+
+  try {
+    await pgQueries.rejectAccountInPg(user, userId, reason);
+    res.json({
+      success: true,
+      message: 'Account application rejected successfully.',
+    });
+  } catch (err: any) {
+    const msg = err.message || '';
+    if (msg.includes('FORBIDDEN')) {
+      res.status(403).json({ error: msg.replace('FORBIDDEN: ', '') });
+      return;
+    }
+    console.error('[API] Reject error:', msg);
+    res.status(500).json({ error: 'Failed to reject account.' });
+  }
+});
+
+// Activate or deactivate user account
+apiRouter.post('/credentials/toggle-active', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role === 'STUDENT' || (user.role === 'FACULTY' && user.facultyPosition !== 'HOD')) {
+    res.status(403).json({ error: 'Access denied: Only Principal and HODs can activate/deactivate accounts.' });
+    return;
+  }
+
+  const { targetUserId, isActive, reason } = req.body;
+  if (!targetUserId || typeof isActive !== 'boolean') {
+    res.status(400).json({ error: 'targetUserId and isActive boolean are required.' });
+    return;
+  }
+
+  try {
+    await pgQueries.toggleUserActiveInPg(user, targetUserId, isActive, reason);
+    res.json({
+      success: true,
+      message: isActive ? 'Account activated successfully.' : 'Account deactivated successfully. All active sessions revoked.',
+    });
+  } catch (err: any) {
+    const msg = err.message || '';
+    if (msg.includes('FORBIDDEN')) {
+      res.status(403).json({ error: msg.replace('FORBIDDEN: ', '') });
+      return;
+    }
+    console.error('[API] Toggle active error:', msg);
+    res.status(500).json({ error: 'Failed to update account status.' });
+  }
+});
+
+// List personas for fast demo switching (disabled in production)
+apiRouter.get('/auth/personas', async (_req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    res.json({ personas: [] });
+    return;
+  }
+
   if (isPostgresMode()) {
     try {
       const allUsers = await pgQueries.getAllUsersFromPg();
@@ -308,13 +580,13 @@ apiRouter.post('/database/reset', requireAuth, (req: Request, res: Response) => 
 });
 
 // Empty database to 0 students and 0 teachers (strictly disabled in production)
-apiRouter.post('/database/empty', async (req: Request, res: Response) => {
+apiRouter.post('/database/empty', requireAuth, async (req: Request, res: Response) => {
   if (process.env.NODE_ENV === 'production' || isPostgresMode()) {
     res.status(403).json({ error: 'Destructive database operations are strictly disabled in production and PostgreSQL mode.' });
     return;
   }
-  const user = await getAuthenticatedUser(req);
-  if (user && user.role !== 'ADMIN') {
+  const user: User = (req as any).user;
+  if (user.role !== 'ADMIN') {
     res.status(403).json({ error: 'Only Principal (Admin) can empty the college database.' });
     return;
   }
@@ -323,13 +595,13 @@ apiRouter.post('/database/empty', async (req: Request, res: Response) => {
 });
 
 // Populate sample database (strictly disabled in production)
-apiRouter.post('/database/populate-sample', async (req: Request, res: Response) => {
+apiRouter.post('/database/populate-sample', requireAuth, async (req: Request, res: Response) => {
   if (process.env.NODE_ENV === 'production' || isPostgresMode()) {
     res.status(403).json({ error: 'Sample re-population is strictly disabled in production and PostgreSQL mode.' });
     return;
   }
-  const user = await getAuthenticatedUser(req);
-  if (user && user.role !== 'ADMIN') {
+  const user: User = (req as any).user;
+  if (user.role !== 'ADMIN') {
     res.status(403).json({ error: 'Only Principal (Admin) can populate sample data.' });
     return;
   }
@@ -338,7 +610,7 @@ apiRouter.post('/database/populate-sample', async (req: Request, res: Response) 
 });
 
 // Comprehensive status check of database engine and counts
-apiRouter.get('/database/status', async (req: Request, res: Response) => {
+apiRouter.get('/database/status', async (_req: Request, res: Response) => {
   if (isPostgresMode()) {
     try {
       const counts = await pgQueries.getDatabaseCountsFromPg();
@@ -348,6 +620,7 @@ apiRouter.get('/database/status', async (req: Request, res: Response) => {
         usePostgresReads: true,
         isPostgresMode: true,
         ready: true,
+        demoMode: process.env.DEMO_MODE === 'true',
         totalStudents: counts.students,
         totalFaculty: counts.faculty,
         totalDepartments: counts.departments,
@@ -395,7 +668,7 @@ apiRouter.get('/database/status', async (req: Request, res: Response) => {
 });
 
 // System Settings endpoint (READ)
-apiRouter.get('/settings', requireAuth, async (req: Request, res: Response) => {
+apiRouter.get('/settings', requireAuth, async (_req: Request, res: Response) => {
   if (isPostgresMode()) {
     try {
       const settings = await pgQueries.getSystemSettingsFromPg();
@@ -449,6 +722,15 @@ apiRouter.patch('/settings', requireAuth, async (req: Request, res: Response) =>
   if (isPostgresMode()) {
     try {
       await pgQueries.updateSystemSettingInPg(key, String(value), user.id);
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'SETTING_UPDATED',
+        targetType: 'SYSTEM_SETTINGS',
+        targetId: key,
+        details: { key, value: String(value) },
+      });
       res.json({ success: true, key, value });
       return;
     } catch (err: any) {
@@ -484,6 +766,15 @@ apiRouter.post('/settings', requireAuth, async (req: Request, res: Response) => 
   if (isPostgresMode()) {
     try {
       await pgQueries.updateSystemSettingInPg(key, String(value), user.id);
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'SETTING_UPDATED',
+        targetType: 'SYSTEM_SETTINGS',
+        targetId: key,
+        details: { key, value: String(value) },
+      });
       res.json({ success: true, key, value });
       return;
     } catch (err: any) {
@@ -1483,6 +1774,22 @@ apiRouter.post('/attendance/session', requireAuth, async (req: Request, res: Res
         overwrite: Boolean(overwrite),
       });
 
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: overwrite ? 'ATTENDANCE_OVERWRITTEN' : 'ATTENDANCE_RECORDED',
+        targetType: 'ATTENDANCE_SESSION',
+        targetId: result.session.id,
+        details: {
+          departmentId,
+          academicYear: yearNum,
+          date,
+          timeSlot: timeSlot.trim(),
+          recordsCount: result.recordsCount,
+        },
+      });
+
       res.json({
         success: true,
         session: result.session,
@@ -2406,6 +2713,16 @@ apiRouter.post('/marks', requireAuth, async (req: Request, res: Response) => {
         return;
       }
 
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'MARKS_SUBMITTED',
+        targetType: 'EXAM',
+        targetId: examId,
+        details: { examId, entriesCount: entries.length, facultyId: user.facultyId },
+      });
+
       res.json({ success: true, updated: result.updatedCount });
       return;
     } catch (err: any) {
@@ -2581,6 +2898,17 @@ apiRouter.patch('/leaves/:leaveId', requireAuth, async (req: Request, res: Respo
       }
 
       const updated = await pgQueries.updateLeaveStatusInPg(leaveId, status, user.facultyId || 'fac-admin', remarks);
+
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: `LEAVE_${status.toUpperCase()}`,
+        targetType: 'FACULTY_LEAVE',
+        targetId: leaveId,
+        details: { status, remarks, facultyId: leave.facultyId, departmentId: leave.departmentId },
+      });
+
       res.json({ success: true, leave: updated });
       return;
     } catch (err: any) {
@@ -2785,6 +3113,16 @@ apiRouter.patch('/roster-requests/:requestId', requireAuth, async (req: Request,
         return;
       }
 
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: `ROSTER_REQUEST_${status.toUpperCase()}`,
+        targetType: 'ROSTER_CHANGE_REQUEST',
+        targetId: requestId,
+        details: { status, remarks, targetType: result.request.targetType, actionType: result.request.actionType },
+      });
+
       res.json({
         success: true,
         request: result.request,
@@ -2823,8 +3161,17 @@ apiRouter.post('/students', requireAuth, async (req: Request, res: Response) => 
 
   if (isPostgresMode()) {
     try {
-      const student = await pgQueries.createStudentInPg(req.body);
-      res.status(201).json({ success: true, student });
+      const created = await pgQueries.createStudentInPg(req.body);
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'STUDENT_CREATED',
+        targetType: 'STUDENT',
+        targetId: created.student.id,
+        details: { name: created.student.name, registerNumber: created.student.registerNumber, departmentId: created.student.departmentId },
+      });
+      res.status(201).json({ success: true, student: created.student, user: created.user });
       return;
     } catch (err: any) {
       console.error('[API] Error adding student in PG:', err.message);
@@ -2862,6 +3209,15 @@ apiRouter.delete('/students/:studentId', requireAuth, async (req: Request, res: 
         res.status(404).json({ error: 'Student not found.' });
         return;
       }
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'STUDENT_TERMINATED',
+        targetType: 'STUDENT',
+        targetId: studentId,
+        details: { studentId, reason },
+      });
       res.json({ success: true, message: 'Student terminated successfully.' });
       return;
     } catch (err: any) {
@@ -2892,8 +3248,17 @@ apiRouter.post('/faculty', requireAuth, async (req: Request, res: Response) => {
 
   if (isPostgresMode()) {
     try {
-      const faculty = await pgQueries.createFacultyInPg(req.body);
-      res.status(201).json({ success: true, faculty });
+      const created = await pgQueries.createFacultyInPg(req.body);
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'FACULTY_CREATED',
+        targetType: 'FACULTY',
+        targetId: created.faculty.id,
+        details: { name: created.faculty.name, employeeId: created.faculty.employeeId, departmentId: created.faculty.departmentId },
+      });
+      res.status(201).json({ success: true, faculty: created.faculty, user: created.user });
       return;
     } catch (err: any) {
       console.error('[API] Error adding faculty in PG:', err.message);
@@ -2931,6 +3296,15 @@ apiRouter.delete('/faculty/:facultyId', requireAuth, async (req: Request, res: R
         res.status(404).json({ error: 'Faculty not found.' });
         return;
       }
+      await pgQueries.recordAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'FACULTY_TERMINATED',
+        targetType: 'FACULTY',
+        targetId: facultyId,
+        details: { facultyId, reason },
+      });
       res.json({ success: true, message: 'Faculty terminated successfully.' });
       return;
     } catch (err: any) {
@@ -2947,6 +3321,30 @@ apiRouter.delete('/faculty/:facultyId', requireAuth, async (req: Request, res: R
   }
 
   res.json({ success: true, message: 'Faculty terminated successfully.' });
+});
+
+// Audit Logs inspection endpoint (Principal: all; HOD: own department)
+apiRouter.get('/audit-logs', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role !== 'ADMIN' && !(user.role === 'FACULTY' && user.facultyPosition === 'HOD')) {
+    res.status(403).json({ error: 'Access denied: Audit logs are restricted to Principal and Department HODs.' });
+    return;
+  }
+
+  try {
+    let deptFilter: string | undefined = undefined;
+    if (user.role === 'FACULTY' && user.facultyPosition === 'HOD') {
+      deptFilter = user.departmentId;
+    } else if (req.query.departmentId) {
+      deptFilter = req.query.departmentId as string;
+    }
+
+    const logs = await pgQueries.getRecentAuditLogs(100, deptFilter);
+    res.json({ success: true, logs });
+  } catch (err: any) {
+    console.error('[API] Error fetching audit logs:', err.message);
+    res.status(500).json({ error: 'Failed to fetch audit logs.' });
+  }
 });
 
 // ----------------------------------------------------
@@ -3162,10 +3560,90 @@ export const securityTestSuites: SecurityTestItem[] = [
     testType: 'BLOCKED',
     category: 'Role Authorization',
   },
+  // 14. Student attempting to access credential desk
+  {
+    id: 'sec-14',
+    title: 'Student attempting to access credential management desk',
+    description: 'Student tries to query /api/credentials (Must be forbidden)',
+    actor: {
+      username: 'student_john',
+      role: 'STUDENT',
+      description: 'John Doe (Student)',
+    },
+    endpoint: '/api/credentials',
+    method: 'GET',
+    expectedStatus: 403,
+    testType: 'BLOCKED',
+    category: 'Credential RBAC',
+  },
+  // 15. Student attempting to reset password of another user
+  {
+    id: 'sec-15',
+    title: 'Student attempting to reset password of another user',
+    description: 'Student attempts to call /api/credentials/reset-password for another student or staff',
+    actor: {
+      username: 'student_john',
+      role: 'STUDENT',
+      description: 'John Doe (Student)',
+    },
+    endpoint: '/api/credentials/reset-password',
+    method: 'POST',
+    expectedStatus: 403,
+    testType: 'BLOCKED',
+    category: 'Credential RBAC',
+  },
+  // 16. Class Teacher attempting to reset faculty credentials
+  {
+    id: 'sec-16',
+    title: 'Class Teacher attempting to reset faculty credentials',
+    description: 'Class Teacher attempts to reset credentials for a fellow teacher (Only student resets permitted)',
+    actor: {
+      username: 'teacher_alan',
+      role: 'FACULTY',
+      description: 'Prof. Alan Turing (Teacher)',
+    },
+    endpoint: '/api/credentials/reset-password',
+    method: 'POST',
+    expectedStatus: 403,
+    testType: 'BLOCKED',
+    category: 'Credential RBAC',
+  },
+  // 17. HOD attempting to reset Principal credentials
+  {
+    id: 'sec-17',
+    title: 'HOD attempting to reset Principal credentials',
+    description: 'CSE HOD attempts to reset Principal account password (Strictly forbidden)',
+    actor: {
+      username: 'cse_hod',
+      role: 'FACULTY (HOD)',
+      description: 'Dr. Sarah Jenkins (CSE HOD)',
+    },
+    endpoint: '/api/credentials/reset-password',
+    method: 'POST',
+    expectedStatus: 403,
+    testType: 'BLOCKED',
+    category: 'Credential RBAC',
+  },
+  // 18. HOD attempting to access credentials of another department
+  {
+    id: 'sec-18',
+    title: 'HOD attempting to access credentials of another department',
+    description: 'CSE HOD queries credentials for ECE department (Only own department allowed)',
+    actor: {
+      username: 'cse_hod',
+      role: 'FACULTY (HOD)',
+      description: 'Dr. Sarah Jenkins (CSE HOD)',
+    },
+    endpoint: '/api/credentials?departmentId=dept-ece',
+    method: 'GET',
+    expectedStatus: 403,
+    testType: 'BLOCKED',
+    category: 'Credential RBAC',
+  },
 ];
 
 // Endpoint to execute the security test suite
-apiRouter.get('/security/test-definitions', (req: Request, res: Response) => {
+apiRouter.get('/security/test-definitions', (_req: Request, res: Response) => {
   res.json({ tests: securityTestSuites });
 });
 
@@ -3311,6 +3789,41 @@ apiRouter.post('/security/run-tests', requireAuth, async (req: Request, res: Res
       message = canApprove
         ? 'Permitted to approve roster requests'
         : 'Blocked: Only the Principal has authority to approve student/teacher personnel requests';
+    } else if (test.id === 'sec-14') {
+      // Student attempting to access credential desk
+      const canAccessDesk = user.role === 'ADMIN' || user.role === 'FACULTY';
+      actualStatus = canAccessDesk ? 200 : 403;
+      message = canAccessDesk
+        ? 'Allowed to access credential desk'
+        : 'Blocked: Students are strictly forbidden from credential management desk';
+    } else if (test.id === 'sec-15') {
+      // Student attempting to reset password
+      const canReset = user.role === 'ADMIN' || user.role === 'FACULTY';
+      actualStatus = canReset ? 200 : 403;
+      message = canReset
+        ? 'Allowed to reset password'
+        : 'Blocked: Students cannot perform administrative password resets';
+    } else if (test.id === 'sec-16') {
+      // Class Teacher attempting to reset faculty credentials
+      const canResetFaculty = user.role === 'ADMIN' || (user.facultyPosition === 'HOD');
+      actualStatus = canResetFaculty ? 200 : 403;
+      message = canResetFaculty
+        ? 'Allowed to reset faculty credentials'
+        : 'Blocked: Class Teachers may only manage student credentials for their assigned class';
+    } else if (test.id === 'sec-17') {
+      // HOD attempting to reset Principal credentials
+      const canResetPrincipal = user.role === 'ADMIN';
+      actualStatus = canResetPrincipal ? 200 : 403;
+      message = canResetPrincipal
+        ? 'Principal credentials managed'
+        : 'Blocked: Only Principal/Administrators can manage Principal credentials';
+    } else if (test.id === 'sec-18') {
+      // HOD attempting to access credentials of another department
+      const canAccessDept = user.role === 'ADMIN' || (user.facultyPosition === 'HOD' && user.departmentId === 'dept-ece');
+      actualStatus = canAccessDept ? 200 : 403;
+      message = canAccessDept
+        ? 'Allowed to access department credentials'
+        : 'Blocked: HODs may only access credentials for their own department';
     }
 
     const passed = actualStatus === test.expectedStatus;

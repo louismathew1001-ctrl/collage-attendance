@@ -10,8 +10,6 @@ import {
   ChevronRight,
   X,
   FileText,
-  TrendingUp,
-  Percent,
 } from 'lucide-react';
 
 export interface ExamResultItem {

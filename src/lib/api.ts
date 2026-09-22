@@ -26,7 +26,8 @@ import {
   RosterChangeDetails,
   RosterTargetType,
   RosterActionType,
-  RosterRequestStatus,
+  CredentialSummaryItem,
+  IssuedCredentialSlip,
 } from '../types.ts';
 
 class ApiClient {
@@ -655,6 +656,85 @@ class ApiClient {
       method: 'DELETE',
       body: JSON.stringify({ reason }),
     });
+  }
+
+  // ----------------------------------------------------
+  // CREDENTIAL MANAGEMENT API METHODS
+  // ----------------------------------------------------
+
+  public async changePassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  }): Promise<{ success: boolean; message: string }> {
+    return this.request('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async getCredentials(filters?: {
+    departmentId?: string;
+    year?: number;
+    classId?: string;
+    role?: string;
+    status?: string;
+    search?: string;
+  }): Promise<{ success: boolean; credentials: CredentialSummaryItem[] }> {
+    const params = new URLSearchParams();
+    if (filters?.departmentId) params.set('departmentId', filters.departmentId);
+    if (filters?.year) params.set('year', String(filters.year));
+    if (filters?.classId) params.set('classId', filters.classId);
+    if (filters?.role) params.set('role', filters.role);
+    if (filters?.status) params.set('status', filters.status);
+    if (filters?.search) params.set('search', filters.search);
+    const qs = params.toString();
+    return this.request(`/api/credentials${qs ? `?${qs}` : ''}`);
+  }
+
+  public async lookupUsernames(query: string): Promise<{
+    success: boolean;
+    results: Array<{ id: string; name: string; identifier: string; username: string; role: string; departmentName: string }>;
+  }> {
+    return this.request(`/api/credentials/username-lookup?query=${encodeURIComponent(query)}`);
+  }
+
+  public async resetPassword(payload: {
+    targetUserId: string;
+    reason?: string;
+  }): Promise<{ success: boolean; message: string; temporaryPassword: string; slip: IssuedCredentialSlip }> {
+    return this.request('/api/credentials/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async approveAccount(userId: string): Promise<{
+    success: boolean;
+    message: string;
+    temporaryPassword: string;
+    slip: IssuedCredentialSlip;
+  }> {
+    return this.request('/api/credentials/approve', {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  }
+
+  public async toggleUserActive(payload: {
+    targetUserId: string;
+    isActive: boolean;
+    reason?: string;
+  }): Promise<{ success: boolean; message: string }> {
+    return this.request('/api/credentials/toggle-active', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async getAuditLogs(departmentId?: string): Promise<{ success: boolean; logs: any[] }> {
+    const qs = departmentId ? `?departmentId=${encodeURIComponent(departmentId)}` : '';
+    return this.request(`/api/audit-logs${qs}`);
   }
 }
 

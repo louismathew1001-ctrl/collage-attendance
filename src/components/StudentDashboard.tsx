@@ -4,21 +4,13 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { StudentAcademicReport, SubjectAttendanceSummary } from '../types.ts';
 import { ACADEMIC_CONFIG } from '../config/academic.ts';
 import {
-  GraduationCap,
   CalendarCheck,
-  Award,
   CheckCircle2,
   AlertTriangle,
   Lock,
-  BookOpen,
   Calendar,
-  Clock,
-  User,
   ChevronRight,
   TrendingUp,
-  BarChart2,
-  Layers,
-  Info,
 } from 'lucide-react';
 import { StudentAttendanceCalendar } from './StudentAttendanceCalendar.tsx';
 import { SubjectDetailModal } from './SubjectDetailModal.tsx';

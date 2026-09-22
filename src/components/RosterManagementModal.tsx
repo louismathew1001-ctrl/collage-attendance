@@ -6,8 +6,6 @@ import {
   Student,
   Faculty,
   User,
-  RosterTargetType,
-  RosterActionType,
 } from '../types.ts';
 import {
   X,
@@ -16,9 +14,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Building2,
-  Layers,
-  GraduationCap,
-  Briefcase,
   ShieldAlert,
 } from 'lucide-react';
 

@@ -6,14 +6,11 @@ import {
   CheckCircle2,
   XCircle,
   AlertCircle,
-  Building2,
   Calendar,
-  User,
   GraduationCap,
   Briefcase,
   FileText,
   ShieldCheck,
-  Clock,
 } from 'lucide-react';
 
 interface RosterReviewModalProps {
@@ -46,7 +43,7 @@ export const RosterReviewModal: React.FC<RosterReviewModalProps> = ({
     setError(null);
     setSubmitting(true);
     try {
-      const res = await api.reviewRosterRequest(request.id, {
+      await api.reviewRosterRequest(request.id, {
         status,
         remarks: remarks.trim() || undefined,
       });

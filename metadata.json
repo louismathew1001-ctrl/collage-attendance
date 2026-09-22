@@ -1,6 +1,6 @@
 {
-  "name": "CATHOILCATE COLLEGE - Attendance and Mark Distribution System",
-  "description": "CATHOILCATE COLLEGE role-based college attendance, marks distribution, and faculty leave management system for Principal, HODs, Teachers, and Students with strict access control.",
+  "name": "CATHOLICATE COLLEGE - Attendance & Academic Management System",
+  "description": "CATHOLICATE COLLEGE Attendance & Academic Management System with role-based access control, attendance management, credential issuance desk, marks distribution, and faculty leave management.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

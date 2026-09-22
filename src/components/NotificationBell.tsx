@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, CheckCheck, CalendarCheck, Clock, Check, X } from 'lucide-react';
+import { Bell, CheckCheck, CalendarCheck } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { AppNotification } from '../types.ts';
 

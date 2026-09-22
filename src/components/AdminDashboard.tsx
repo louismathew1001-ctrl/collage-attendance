@@ -13,8 +13,6 @@ import {
   MarkResult,
   FacultyLeaveApplication,
   RosterChangeRequest,
-  CLASS_YEAR_DIVISIONS,
-  getClassYearDivision,
 } from '../types.ts';
 import {
   Building2,
@@ -23,20 +21,14 @@ import {
   CalendarCheck,
   Award,
   Clock,
-  CheckCircle2,
-  XCircle,
   Plus,
   Eye,
-  FileCheck,
   Search,
-  Filter,
   UserPlus,
   UserMinus,
   ShieldCheck,
-  AlertCircle,
   Trash2,
   Sparkles,
-  RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
@@ -48,6 +40,7 @@ import { DepartmentDetailsView } from './DepartmentDetailsView.tsx';
 import { AttendanceTrendChart } from './AttendanceTrendChart.tsx';
 import { RosterManagementModal, RosterModalMode } from './RosterManagementModal.tsx';
 import { RosterRequestsView } from './RosterRequestsView.tsx';
+import { CredentialManagementView } from './CredentialManagementView.tsx';
 
 interface AdminDashboardProps {
   activeTab: string;
@@ -1226,6 +1219,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeTab }) => 
         </div>
       </div>
     );
+  }
+
+  // CREDENTIAL DESK TAB
+  if (activeTab === 'credentials') {
+    return <CredentialManagementView />;
   }
 
   // ROSTER REQUESTS & APPROVALS TAB

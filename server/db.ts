@@ -13,7 +13,6 @@ import {
   updateLeaveApplicationInPg,
   persistRosterRequestToPg,
   updateRosterRequestInPg,
-  persistNotificationsToPg,
   updateNotificationReadInPg,
   updateAllNotificationsReadInPg,
 } from './db/postgresSync.ts';
@@ -33,7 +32,6 @@ import {
   AppNotification,
   AttendanceStatus,
   FacultyAttendanceRecord,
-  FacultyAttendanceStatus,
   ExamAssessment,
   MarkResult,
   FacultyLeaveApplication,
@@ -41,7 +39,6 @@ import {
   RosterChangeDetails,
   RosterActionType,
   RosterTargetType,
-  RosterRequestStatus,
   User,
   CollegeOverviewStats,
   DepartmentOverviewStats,
@@ -129,6 +126,19 @@ export class CollegeDatabase {
           .onConflictDoNothing();
       } catch (sysErr: any) {
         // Non-blocking if table or record already exists
+      }
+
+      // Check if the database has records. If empty, automatically seed initial canonical dataset
+      try {
+        const [studentRow] = await this.pg
+          .select({ count: sql<number>`count(*)::int` })
+          .from(schema.students);
+        if (Number(studentRow?.count || 0) === 0) {
+          console.log('[DB] Database has 0 students. Seeding canonical college dataset...');
+          await seedDatabase();
+        }
+      } catch (seedCheckErr: any) {
+        console.warn('[DB] Auto-seed check warning:', seedCheckErr.message);
       }
 
       this.isPgReady = true;
@@ -1007,7 +1017,7 @@ export class CollegeDatabase {
     overwriteExistingId?: string;
   }): { session: AttendanceSession; records: AttendanceRecord[]; notifications: AppNotification[] } {
     const {
-      facultyUser,
+      facultyUser: _facultyUser,
       facultyProfile,
       departmentId,
       academicYear,

@@ -19,25 +19,20 @@ import {
   getClassYearDivision,
 } from '../types.ts';
 import {
-  Building2,
   Users,
   GraduationCap,
   CalendarCheck,
   Award,
   Clock,
-  CheckCircle2,
-  XCircle,
   Plus,
   Eye,
   ShieldAlert,
   BookOpen,
-  Layers,
   FileText,
   UserCheck,
   UserPlus,
   UserMinus,
   ShieldCheck,
-  ChevronRight,
 } from 'lucide-react';
 import {
   MarkAttendanceModal,
@@ -50,6 +45,7 @@ import {
 import { AttendanceTrendChart } from './AttendanceTrendChart.tsx';
 import { RosterManagementModal, RosterModalMode } from './RosterManagementModal.tsx';
 import { RosterRequestsView } from './RosterRequestsView.tsx';
+import { CredentialManagementView } from './CredentialManagementView.tsx';
 
 interface HodDashboardProps {
   activeTab: string;
@@ -1222,6 +1218,11 @@ export const HodDashboard: React.FC<HodDashboardProps> = ({ activeTab }) => {
           </div>
         </div>
       );
+    }
+
+    // CREDENTIALS TAB
+    if (activeTab === 'credentials') {
+      return <CredentialManagementView />;
     }
 
     // 7. ROSTER REQUESTS TAB (Personnel Requests)

@@ -4,7 +4,6 @@ import { eq, and, inArray, count, desc, ilike, or } from 'drizzle-orm';
 import {
   Faculty,
   Department,
-  ClassSection,
   Subject,
   Student,
   FacultyAssignment,

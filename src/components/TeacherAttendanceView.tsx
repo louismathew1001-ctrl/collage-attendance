@@ -9,23 +9,16 @@ import {
   CalendarCheck,
   CheckCircle2,
   XCircle,
-  Clock,
   AlertCircle,
-  Building2,
-  GraduationCap,
-  BookOpen,
   Lock,
-  UserCheck,
   Users,
   Search,
   Bell,
   Check,
-  ShieldCheck,
   RefreshCw,
   History,
   Send,
   AlertTriangle,
-  Info,
 } from 'lucide-react';
 
 interface TeacherContext {

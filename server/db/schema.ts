@@ -26,6 +26,12 @@ export const users = pgTable(
     facultyId: text('faculty_id'),
     studentId: text('student_id'),
     isActive: boolean('is_active').notNull().default(true),
+    accountStatus: varchar('account_status', { length: 20 }).notNull().default('ACTIVE'), // 'PENDING' | 'APPROVED' | 'ACTIVE' | 'INACTIVE' | 'REJECTED'
+    mustChangePassword: boolean('must_change_password').notNull().default(false),
+    credentialsIssuedAt: timestamp('credentials_issued_at'),
+    credentialsIssuedBy: text('credentials_issued_by'),
+    passwordChangedAt: timestamp('password_changed_at'),
+    lastLoginAt: timestamp('last_login_at'),
     passwordHash: text('password_hash').notNull(),
     additionalPasswordHashes: jsonb('additional_password_hashes'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
@@ -34,6 +40,7 @@ export const users = pgTable(
   (table) => [
     index('idx_users_role').on(table.role),
     index('idx_users_dept').on(table.departmentId),
+    index('idx_users_account_status').on(table.accountStatus),
   ]
 );
 

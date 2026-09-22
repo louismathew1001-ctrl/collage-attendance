@@ -3,10 +3,8 @@ import { useAuth } from '../context/AuthContext.tsx';
 import {
   GraduationCap,
   ShieldCheck,
-  UserCheck,
   RotateCcw,
   ChevronDown,
-  Building2,
   Lock,
   LogOut,
   Menu,
@@ -120,8 +118,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="min-w-0">
               <div className="flex items-center space-x-1.5 sm:space-x-2">
                 <span className="font-bold text-sm sm:text-lg text-slate-100 tracking-tight truncate">
-                  <span className="hidden sm:inline">CATHOILCATE COLLEGE</span>
-                  <span className="sm:hidden">CATHOILCATE</span>
+                  <span className="hidden sm:inline">CATHOLICATE COLLEGE</span>
+                  <span className="sm:hidden">CATHOLICATE</span>
                 </span>
                 <span className="hidden lg:inline-block px-2 py-0.5 text-xs font-semibold bg-indigo-950 text-indigo-300 border border-indigo-800 rounded">
                   Autonomous

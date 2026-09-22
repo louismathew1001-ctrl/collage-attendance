@@ -13,14 +13,9 @@ import {
   XCircle,
   Clock,
   Search,
-  Filter,
   Building2,
-  GraduationCap,
-  Briefcase,
   Calendar,
-  Eye,
   ShieldCheck,
-  AlertTriangle,
   RefreshCw,
 } from 'lucide-react';
 import { RosterManagementModal, RosterModalMode } from './RosterManagementModal.tsx';
@@ -308,7 +303,6 @@ export const RosterRequestsView: React.FC<RosterRequestsViewProps> = ({
                 {filteredRequests.map((req) => {
                   const dept = departments.find((d) => d.id === req.departmentId);
                   const isAdd = req.actionType === 'ADD';
-                  const isStu = req.targetType === 'STUDENT';
                   const candidateName = req.targetName || req.details?.name || 'N/A';
                   const candidateId =
                     req.targetIdentifier ||

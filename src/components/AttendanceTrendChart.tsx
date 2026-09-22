@@ -18,7 +18,6 @@ import {
   AlertCircle,
   Table as TableIcon,
   RefreshCw,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
@@ -552,7 +551,7 @@ interface CustomTooltipProps {
   label?: string;
 }
 
-const CustomTooltip: React.FC<CustomTooltipProps> = ({ active, payload, label }) => {
+const CustomTooltip: React.FC<CustomTooltipProps> = ({ active, payload, label: _label }) => {
   if (!active || !payload || !payload.length) return null;
 
   const dataPoint: AttendanceTrendPoint = payload[0].payload;

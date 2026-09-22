@@ -3,6 +3,8 @@ export type FacultyPosition = 'PRINCIPAL' | 'HOD' | 'TEACHER';
 export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
 export type FacultyAttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE';
 export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type AccountStatus = 'PENDING' | 'APPROVED' | 'ACTIVE' | 'INACTIVE' | 'REJECTED';
+export type PasswordStatus = 'Temporary Password' | 'Password Changed' | 'Reset Required';
 
 export interface User {
   id: string;
@@ -15,6 +17,53 @@ export interface User {
   facultyId?: string;
   studentId?: string;
   isActive?: boolean;
+  accountStatus?: AccountStatus;
+  mustChangePassword?: boolean;
+  credentialsIssuedAt?: string;
+  credentialsIssuedBy?: string;
+  passwordChangedAt?: string;
+  lastLoginAt?: string;
+}
+
+export interface CredentialSummaryItem {
+  id: string;
+  userId: string;
+  name: string;
+  identifier: string; // Register Number or Employee ID
+  username: string;
+  role: UserRole;
+  facultyPosition?: FacultyPosition;
+  departmentId: string;
+  departmentName?: string;
+  departmentCode?: string;
+  classId?: string;
+  className?: string;
+  academicYear?: number;
+  accountStatus: AccountStatus;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  passwordStatus: PasswordStatus;
+  lastLoginAt?: string;
+  credentialsIssuedAt?: string;
+  credentialsIssuedBy?: string;
+  passwordChangedAt?: string;
+}
+
+export interface IssuedCredentialSlip {
+  name: string;
+  identifier: string; // Register Number or Employee ID
+  role: UserRole;
+  facultyPosition?: FacultyPosition;
+  departmentName: string;
+  departmentCode: string;
+  academicYearLabel?: string;
+  subjectName?: string;
+  username: string;
+  temporaryPassword?: string;
+  portalUrl: string;
+  issuedAt: string;
+  issuedByName: string;
+  mustChangePassword: boolean;
 }
 
 export interface LoginResponse {

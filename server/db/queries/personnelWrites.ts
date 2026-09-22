@@ -1,4 +1,5 @@
-import { eq, and, sql, desc } from 'drizzle-orm';
+import { eq, and, desc } from 'drizzle-orm';
+import bcrypt from 'bcryptjs';
 import { getDb } from '../connection.ts';
 import * as schema from '../schema.ts';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../../../src/types.ts';
 import { hashPassword } from '../../db.ts';
 import { mapDepartmentRow } from './departments.ts';
+import { generateSecureTemporaryPassword } from './credentials.ts';
 
 // ----------------------------------------------------
 // 1. DEPARTMENT WRITES & HOD ASSIGNMENTS (Requirements 8 & 12)
@@ -199,6 +201,10 @@ export async function createFacultyInPg(data: {
   const username = data.employeeId.toLowerCase().trim();
 
   return await pg.transaction(async (tx) => {
+    const tempPassword = generateSecureTemporaryPassword();
+    const passwordHash = bcrypt.hashSync(tempPassword, 10);
+    const now = new Date();
+
     // 1. Create User
     const userRows = await tx
       .insert(schema.users)
@@ -212,8 +218,11 @@ export async function createFacultyInPg(data: {
         departmentId: data.departmentId,
         facultyId,
         isActive: true,
-        passwordHash: hashPassword('College@123'),
-        additionalPasswordHashes: [hashPassword('Teacher@123'), hashPassword('Hod@123')],
+        accountStatus: 'APPROVED',
+        mustChangePassword: true,
+        credentialsIssuedAt: now,
+        credentialsIssuedBy: 'Administration',
+        passwordHash,
       })
       .returning();
 
@@ -281,6 +290,8 @@ export async function createFacultyInPg(data: {
         departmentId: u.departmentId || undefined,
         facultyId: u.facultyId || undefined,
         isActive: u.isActive,
+        accountStatus: (u.accountStatus as any) || 'APPROVED',
+        mustChangePassword: Boolean(u.mustChangePassword),
       },
     };
   });
@@ -306,6 +317,10 @@ export async function createStudentInPg(data: {
   const username = data.registerNumber.toLowerCase().trim();
 
   return await pg.transaction(async (tx) => {
+    const tempPassword = generateSecureTemporaryPassword();
+    const passwordHash = bcrypt.hashSync(tempPassword, 10);
+    const now = new Date();
+
     // 1. Create User
     const userRows = await tx
       .insert(schema.users)
@@ -318,8 +333,11 @@ export async function createStudentInPg(data: {
         departmentId: data.departmentId,
         studentId,
         isActive: true,
-        passwordHash: hashPassword('College@123'),
-        additionalPasswordHashes: [hashPassword('Student@123')],
+        accountStatus: 'APPROVED',
+        mustChangePassword: true,
+        credentialsIssuedAt: now,
+        credentialsIssuedBy: 'Administration',
+        passwordHash,
       })
       .returning();
 
@@ -371,12 +389,14 @@ export async function createStudentInPg(data: {
         departmentId: u.departmentId || undefined,
         studentId: u.studentId || undefined,
         isActive: u.isActive,
+        accountStatus: (u.accountStatus as any) || 'APPROVED',
+        mustChangePassword: Boolean(u.mustChangePassword),
       },
     };
   });
 }
 
-export async function terminateFacultyInPg(facultyId: string, reason?: string): Promise<boolean> {
+export async function terminateFacultyInPg(facultyId: string, _reason?: string): Promise<boolean> {
   const pg = getDb();
   return await pg.transaction(async (tx) => {
     // 1. Deactivate faculty record
@@ -412,7 +432,7 @@ export async function terminateFacultyInPg(facultyId: string, reason?: string): 
   });
 }
 
-export async function terminateStudentInPg(studentId: string, reason?: string): Promise<boolean> {
+export async function terminateStudentInPg(studentId: string, _reason?: string): Promise<boolean> {
   const pg = getDb();
   return await pg.transaction(async (tx) => {
     // 1. Deactivate student record

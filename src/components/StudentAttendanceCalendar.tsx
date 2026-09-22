@@ -10,7 +10,6 @@ import {
   XCircle,
   AlertTriangle,
   BookOpen,
-  Info,
   X,
 } from 'lucide-react';
 

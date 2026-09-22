@@ -1,7 +1,7 @@
 import { eq, and, sql, inArray } from 'drizzle-orm';
 import { getDb } from '../connection.ts';
 import * as schema from '../schema.ts';
-import { AttendanceStatus, AttendanceSession, AttendanceRecord, AppNotification, User } from '../../../src/types.ts';
+import { AttendanceStatus, AttendanceSession, AttendanceRecord, User } from '../../../src/types.ts';
 import { mapAttendanceSessionRow } from './attendance.ts';
 
 export interface SaveAttendanceSessionPgInput {

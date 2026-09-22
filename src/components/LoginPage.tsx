@@ -11,8 +11,6 @@ import {
   ShieldCheck,
   Building,
   KeyRound,
-  CheckCircle2,
-  RotateCcw,
   Sparkles,
   ArrowRight,
   Trash2,
@@ -43,6 +41,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     totalFaculty: number;
     totalDepartments: number;
     isEmpty: boolean;
+    demoMode?: boolean;
   } | null>(null);
 
   const fetchStatus = async () => {
@@ -146,12 +145,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-medium mb-2">
             <Building className="w-3 h-3 text-indigo-400" />
-            <span>CATHOILCATE COLLEGE</span>
+            <span>CATHOLICATE COLLEGE</span>
             <span className="text-indigo-400 font-semibold">• Autonomous</span>
           </div>
 
           <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white mt-1">
-            College Attendance & Mark Distribution System
+            Attendance & Academic Management System
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1 font-medium">
             Sign In
@@ -287,136 +286,104 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </p>
         </div>
 
-        {/* Development / Demo Seed Accounts Helper */}
-        <div className="mt-4 pt-3 border-t border-slate-800/60 text-center">
-          {/* College Database Status Banner */}
-          <div className="mb-3 p-3 rounded-xl bg-slate-950 border border-slate-800 text-left text-xs">
-            <div className="flex items-center justify-between font-semibold mb-1">
-              <span className="flex items-center gap-1.5 text-slate-200">
-                <Building className="w-3.5 h-3.5 text-indigo-400" />
-                <span>College Registry:</span>
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  dbStatus?.isEmpty
-                    ? 'bg-amber-950 text-amber-300 border border-amber-800'
-                    : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
-                }`}
-              >
-                {dbStatus?.isEmpty ? 'EMPTY (0 Students • 0 Faculty)' : `${dbStatus?.totalStudents || 3000} Students • ${dbStatus?.totalFaculty || 101} Faculty`}
-              </span>
+        {/* Development / Demo Seed Accounts Helper (strictly shown only when DEMO_MODE=true) */}
+        {dbStatus?.demoMode && (
+          <div className="mt-4 pt-3 border-t border-slate-800/60 text-center">
+            {/* College Database Status Banner */}
+            <div className="mb-3 p-3 rounded-xl bg-slate-950 border border-slate-800 text-left text-xs">
+              <div className="flex items-center justify-between font-semibold mb-1">
+                <span className="flex items-center gap-1.5 text-slate-200">
+                  <Building className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>College Registry:</span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                    dbStatus?.isEmpty
+                      ? 'bg-amber-950 text-amber-300 border border-amber-800'
+                      : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                  }`}
+                >
+                  {dbStatus?.isEmpty ? 'EMPTY (0 Students • 0 Faculty)' : `${dbStatus?.totalStudents || 4000} Students • ${dbStatus?.totalFaculty || 61} Faculty`}
+                </span>
+              </div>
+
+              <p className="text-[11px] text-slate-400 mb-2.5 leading-relaxed">
+                {dbStatus?.isEmpty
+                  ? 'All college students and teachers are cleared (all 0). Only the Principal account is active.'
+                  : 'College database active with 4,000 students and 61 faculty across 10 departments.'}
+              </p>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  onClick={() => instantLogin('principal')}
+                  disabled={isLoading || actionLoading}
+                  className="flex-1 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center justify-center space-x-1 transition disabled:opacity-50"
+                >
+                  <span>1-Click Principal Demo Login</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
-            <p className="text-[11px] text-slate-400 mb-2.5 leading-relaxed">
-              {dbStatus?.isEmpty
-                ? 'All college students and teachers are cleared (all 0). Only the Principal account is active.'
-                : 'Full college database loaded with 3,000 students and 100 faculty across 10 departments.'}
-            </p>
+            <button
+              type="button"
+              id="btn-toggle-demo-accounts"
+              onClick={() => setShowSeedHelper(!showSeedHelper)}
+              className="text-xs text-indigo-400 hover:text-indigo-300 transition flex items-center justify-center space-x-1 mx-auto font-medium mb-2"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
+              <span>
+                {showSeedHelper ? 'Hide Principal Demo Account' : 'Show Principal Demo Account (1-Click Login)'}
+              </span>
+            </button>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              {dbStatus?.isEmpty ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => instantLogin('principal')}
-                    disabled={isLoading || actionLoading}
-                    className="flex-1 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center justify-center space-x-1 transition disabled:opacity-50"
-                  >
-                    <span>1-Click Principal Login</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePopulateSample}
-                    disabled={isLoading || actionLoading}
-                    className="py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 flex items-center justify-center space-x-1 transition disabled:opacity-50"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Populate Sample (3k Students)</span>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleEmptyDatabase}
-                    disabled={isLoading || actionLoading}
-                    className="py-1.5 px-3 rounded-lg bg-red-950/60 hover:bg-red-900/60 text-red-300 font-semibold text-xs border border-red-800/80 flex items-center justify-center space-x-1 transition disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Empty College (All to 0)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => instantLogin('principal')}
-                    disabled={isLoading || actionLoading}
-                    className="flex-1 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center justify-center space-x-1 transition disabled:opacity-50"
-                  >
-                    <span>1-Click Principal Login</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-            </div>
+            {showSeedHelper && (
+              <div className="p-3 bg-slate-950/90 border border-slate-800 rounded-xl text-left text-xs space-y-2 animate-in fade-in zoom-in-95 duration-100">
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 text-slate-400 font-semibold text-[11px]">
+                  <span>DEMO ACCOUNT</span>
+                  <span>ACTIONS</span>
+                </div>
+
+                {/* Principal / Admin Only */}
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-indigo-300 flex items-center gap-1.5">
+                      <span>Dr. Alexander Vance</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">
+                        PRINCIPAL
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Username: <span className="text-slate-200 font-mono font-semibold">principal</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fillTestAccount('principal')}
+                      className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition"
+                    >
+                      Fill
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => instantLogin('principal')}
+                      className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition"
+                    >
+                      Sign In
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-
-          <button
-            type="button"
-            id="btn-toggle-demo-accounts"
-            onClick={() => setShowSeedHelper(!showSeedHelper)}
-            className="text-xs text-indigo-400 hover:text-indigo-300 transition flex items-center justify-center space-x-1 mx-auto font-medium mb-2"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
-            <span>
-              {showSeedHelper ? 'Hide Principal Demo Account' : 'Show Principal Demo Account (1-Click Login)'}
-            </span>
-          </button>
-
-          {showSeedHelper && (
-            <div className="p-3 bg-slate-950/90 border border-slate-800 rounded-xl text-left text-xs space-y-2 animate-in fade-in zoom-in-95 duration-100">
-              <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 text-slate-400 font-semibold text-[11px]">
-                <span>DEMO ACCOUNT</span>
-                <span>ACTIONS</span>
-              </div>
-
-              {/* Principal / Admin Only */}
-              <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-indigo-300 flex items-center gap-1.5">
-                    <span>Dr. Alexander Vance</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">
-                      PRINCIPAL
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    Username: <span className="text-slate-200 font-mono font-semibold">principal</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => fillTestAccount('principal')}
-                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition"
-                  >
-                    Fill
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => instantLogin('principal')}
-                    className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition"
-                  >
-                    Sign In
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Footer system details */}
       <div className="mt-8 text-center text-xs text-slate-500 flex items-center space-x-3">
-        <span>CATHOILCATE COLLEGE Academic ERP</span>
+        <span>CATHOLICATE COLLEGE Attendance & Academic Management System</span>
         <span>•</span>
         <span>Role-Based Access Control</span>
         <span>•</span>

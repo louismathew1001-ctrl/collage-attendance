@@ -17,30 +17,21 @@ import {
   getClassYearDivision,
 } from '../types.ts';
 import {
-  Building2,
   Users,
   GraduationCap,
   CalendarCheck,
-  Award,
-  Clock,
   CheckCircle2,
-  XCircle,
   Plus,
   Eye,
   BookOpen,
   Send,
   Edit3,
   Layers,
-  LayoutDashboard,
   Search,
-  Filter,
-  AlertCircle,
   ArrowUpRight,
   Check,
   X,
   RefreshCw,
-  FileText,
-  UserCheck,
 } from 'lucide-react';
 import {
   MarkAttendanceModal,
@@ -51,6 +42,7 @@ import {
 } from './Modals.tsx';
 import { AttendanceTrendChart } from './AttendanceTrendChart.tsx';
 import { TeacherAttendanceView } from './TeacherAttendanceView.tsx';
+import { CredentialManagementView } from './CredentialManagementView.tsx';
 
 interface TeacherDashboardProps {
   activeTab: string;
@@ -72,11 +64,6 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab })
   const [leaves, setLeaves] = useState<FacultyLeaveApplication[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters & Search
-  const [attClassFilter, setAttClassFilter] = useState<string>('ALL');
-  const [attSubjectFilter, setAttSubjectFilter] = useState<string>('ALL');
-  const [attDateFilter, setAttDateFilter] = useState<string>('');
-  const [attSearchText, setAttSearchText] = useState<string>('');
   const [togglingAttId, setTogglingAttId] = useState<string | null>(null);
 
   const [stuClassFilter, setStuClassFilter] = useState<string>('ALL');
@@ -206,27 +193,6 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab })
   const totalPresentCount = attendance.filter((a) => a.status === 'PRESENT').length;
   const avgAttendancePercentage =
     totalAttRecords > 0 ? Math.round((totalPresentCount / totalAttRecords) * 1000) / 10 : 100;
-
-  // Filtered attendance list
-  const filteredAttendance = attendance.filter((rec) => {
-    if (attClassFilter !== 'ALL' && rec.classId !== attClassFilter) return false;
-    if (attSubjectFilter !== 'ALL' && rec.subjectId !== attSubjectFilter) return false;
-    if (attDateFilter && rec.date !== attDateFilter) return false;
-    if (attSearchText.trim()) {
-      const q = attSearchText.toLowerCase();
-      const stu = students.find((s) => s.id === rec.studentId);
-      if (!stu?.name.toLowerCase().includes(q) && !stu?.registerNumber.toLowerCase().includes(q)) {
-        return false;
-      }
-    }
-    return true;
-  });
-
-  const filteredAttPresent = filteredAttendance.filter((a) => a.status === 'PRESENT').length;
-  const filteredAttPct =
-    filteredAttendance.length > 0
-      ? Math.round((filteredAttPresent / filteredAttendance.length) * 1000) / 10
-      : 100;
 
   // Filtered students list
   const filteredStudents = students.filter((stu) => {
@@ -937,7 +903,6 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab })
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {subjects.map((sub) => {
             const subAtt = attendance.filter((a) => a.subjectId === sub.id);
-            const subExams = exams.filter((e) => e.subjectId === sub.id);
             const totalRecordedDates = new Set(subAtt.map((a) => a.date)).size;
 
             return (
@@ -1429,6 +1394,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab })
         )}
       </div>
     );
+  }
+
+  // CREDENTIALS / CLASS PASSWORDS TAB
+  if (activeTab === 'credentials') {
+    return <CredentialManagementView />;
   }
 
   return null;

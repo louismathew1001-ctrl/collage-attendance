@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import express from 'express';
 import path from 'path';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { createServer as createViteServer } from 'vite';
 import { sql } from 'drizzle-orm';
 import { apiRouter } from './server/api.ts';
@@ -13,9 +15,76 @@ async function startServer() {
   // Dynamic port binding from Render with local development fallback
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-  app.use(express.json());
+  // 1. Disable technology disclosure headers
+  app.disable('x-powered-by');
 
-  // Safe production HTTP request logger (never logs headers, bodies, tokens, or credentials)
+  // Trust proxy for proper IP resolution behind reverse proxies (Render / Cloud Run / Nginx)
+  app.set('trust proxy', 1);
+
+  // 2. HTTP Security Headers via Helmet
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:', 'https:', 'blob:'],
+          fontSrc: ["'self'", 'data:', 'https:'],
+          connectSrc: ["'self'", 'https:', 'wss:'],
+          frameAncestors: ["'self'", 'https://*.run.app', 'https://*.google.com', 'https://*.googleusercontent.com'],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+      frameguard: false, // Frame policy delegated to CSP frame-ancestors for AI Studio preview compatibility
+    })
+  );
+
+  // 3. Strict Request Body Size Limits (mitigates unbounded body memory exhaustion)
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+  // 4. Rate Limiting Middleware (reusing express-rate-limit without duplicate middleware)
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 60, // 60 attempts per 15 minutes per IP
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many authentication attempts. Please wait 15 minutes before retrying.' },
+  });
+
+  const credentialActionLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Rate limit exceeded for credential actions. Please try again later.' },
+  });
+
+  const passwordChangeLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many password change attempts. Please wait before retrying.' },
+  });
+
+  const apiLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minute
+    max: 600, // 600 requests per minute per IP (safe for bulk attendance operations)
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Rate limit exceeded. Please slow down your requests.' },
+  });
+
+  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/change-password', passwordChangeLimiter);
+  app.use('/api/credentials/reset-password', credentialActionLimiter);
+  app.use('/api/credentials/approve', credentialActionLimiter);
+  app.use('/api/credentials/reject', credentialActionLimiter);
+  app.use('/api', apiLimiter);
+
+  // 5. Safe production HTTP request logger (never logs headers, bodies, tokens, or credentials)
   app.use((req, res, next) => {
     if (req.path === '/api/health') return next();
     const start = Date.now();
@@ -27,7 +96,7 @@ async function startServer() {
   });
 
   // Fast, lightweight health check endpoint for Render monitoring
-  app.get('/api/health', async (req, res) => {
+  app.get('/api/health', async (_req, res) => {
     try {
       let dbStatus = 'connected';
       if (isPostgresMode() || process.env.DATA_BACKEND === 'postgres') {
@@ -69,24 +138,31 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req, res) => {
+    // Reject requests attempting to traverse or read hidden dotfiles (.env, .git, etc.)
+    app.use((req, res, next) => {
+      if (req.path.startsWith('/.') || req.path.includes('/..')) {
+        res.status(403).json({ error: 'Access denied' });
+        return;
+      }
+      next();
+    });
+    app.use(express.static(distPath, { dotfiles: 'ignore' }));
+    app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
+  }
+
+  // Initialize PostgreSQL database connection and synchronize data
+  try {
+    await db.initPostgres();
+    console.log('[SERVER] PostgreSQL persistence initialized and synchronized successfully.');
+  } catch (err: any) {
+    console.error('[SERVER] PostgreSQL initialization warning:', err.message);
   }
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[SERVER] Production web service listening on 0.0.0.0:${PORT} (PORT=${PORT})`);
   });
-
-  // Initialize PostgreSQL database connection and synchronize data
-  db.initPostgres()
-    .then(() => {
-      console.log('[SERVER] PostgreSQL persistence initialized and synchronized successfully.');
-    })
-    .catch((err: any) => {
-      console.error('[SERVER] PostgreSQL initialization warning:', err.message);
-    });
 }
 
 startServer();

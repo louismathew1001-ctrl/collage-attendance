@@ -18,6 +18,7 @@ interface AuthContextType {
   resetDatabase: () => Promise<void>;
   emptyDatabase: () => Promise<void>;
   populateSampleDatabase: () => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string, confirmPassword: string) => Promise<void>;
   roleDisplay: {
     label: string;
     sublabel: string;
@@ -133,6 +134,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [refreshCurrentUser, loadPersonas]);
 
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string, confirmPassword: string) => {
+      setIsLoading(true);
+      try {
+        await api.changePassword({ currentPassword, newPassword, confirmPassword });
+        if (currentUser) {
+          setCurrentUser({ ...currentUser, mustChangePassword: false });
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [currentUser]
+  );
+
   useEffect(() => {
     let mounted = true;
     const init = async () => {
@@ -245,6 +261,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         resetDatabase,
         emptyDatabase,
         populateSampleDatabase,
+        changePassword,
         roleDisplay: getRoleDisplay(),
       }}
     >

@@ -24,13 +24,10 @@ import {
   ArrowLeft,
   CheckCircle2,
   XCircle,
-  AlertTriangle,
   Eye,
   Filter,
   Search,
   BookOpen,
-  Mail,
-  Phone,
   Layers,
 } from 'lucide-react';
 import { StudentProfileModal, TeacherProfileModal } from './Modals.tsx';
@@ -86,7 +83,7 @@ export const DepartmentDetailsView: React.FC<DepartmentDetailsViewProps> = ({
   const [attendanceSubjectFilter, setAttendanceSubjectFilter] = useState('');
 
   const [examFilter, setExamFilter] = useState('');
-  const [examClassFilter, setExamClassFilter] = useState('');
+  const [examClassFilter, _setExamClassFilter] = useState('');
   const [classYearFilter, setClassYearFilter] = useState<number | 'ALL'>('ALL');
 
   const loadDeptData = async () => {

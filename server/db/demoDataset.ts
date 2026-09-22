@@ -513,7 +513,6 @@ export function buildDemoCollegeDataset(): DemoDataset {
       const enrollmentYear = 2027 - y; // Y1: 2026, Y2: 2025, Y3: 2024, Y4: 2023
 
       for (let s = 1; s <= 100; s++) {
-        const studentIndex = (y - 1) * 100 + s;
         const regNumber = `${dept.code}-${y}-${String(s).padStart(4, '0')}`;
         const studentId = `stu-${dept.code.toLowerCase()}-${y}-${String(s).padStart(4, '0')}`;
         const studentUserId = `u-stu-${dept.code.toLowerCase()}-${y}-${String(s).padStart(4, '0')}`;

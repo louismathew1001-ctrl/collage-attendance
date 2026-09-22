@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import pkg from 'pg';
@@ -24,8 +25,47 @@ function maskConnectionString(url: string): string {
   }
 }
 
+export function isValidPostgresUrl(url?: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith('postgres://') && !trimmed.startsWith('postgresql://')) {
+    return false;
+  }
+  if (/\s/.test(trimmed)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return Boolean(parsed.hostname && parsed.hostname.length > 0);
+  } catch {
+    return false;
+  }
+}
+
 export function getDatabaseUrl(): string | undefined {
-  return process.env.DATABASE_URL?.trim();
+  const envUrl = process.env.DATABASE_URL?.trim();
+  if (envUrl && isValidPostgresUrl(envUrl)) {
+    return envUrl;
+  }
+
+  // If process.env.DATABASE_URL was set to an invalid/non-URL string, inspect .env
+  try {
+    const envPath = path.resolve(process.cwd(), '.env');
+    if (fs.existsSync(envPath)) {
+      const parsedEnv = dotenv.parse(fs.readFileSync(envPath, 'utf-8'));
+      if (parsedEnv.DATABASE_URL && isValidPostgresUrl(parsedEnv.DATABASE_URL)) {
+        return parsedEnv.DATABASE_URL.trim();
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  if (envUrl && !isValidPostgresUrl(envUrl)) {
+    console.warn('[DB] Configured DATABASE_URL is not a valid postgresql:// connection URL.');
+  }
+
+  return undefined;
 }
 
 export async function initDatabaseConnection(): Promise<AnyPgDatabase> {
@@ -56,6 +96,7 @@ export async function initDatabaseConnection(): Promise<AnyPgDatabase> {
       poolConfig.ssl = { rejectUnauthorized: false };
     }
 
+    let connected = false;
     try {
       const pool = new Pool(poolConfig);
       // Test the connection
@@ -65,9 +106,49 @@ export async function initDatabaseConnection(): Promise<AnyPgDatabase> {
       pgPoolInstance = pool;
       dbInstance = drizzleNode(pool, { schema });
       console.log('[DB] PostgreSQL pool connected successfully via node-postgres.');
+      connected = true;
     } catch (err: any) {
-      console.error('[DB] Failed to connect to PostgreSQL at DATABASE_URL:', err.message);
-      throw new Error(`PostgreSQL connection failed: ${err.message}`);
+      if (process.env.NODE_ENV === 'production') {
+        console.error('[DB] Failed to connect to PostgreSQL at DATABASE_URL in production:', err.message);
+        throw new Error(`PostgreSQL connection failed: ${err.message}`);
+      }
+      console.warn(
+        '[DB] Remote DATABASE_URL is unreachable in preview/development:',
+        err.message
+      );
+      console.warn(
+        '[DB] Activating local embedded PostgreSQL engine (PGlite) with persistence.'
+      );
+    }
+
+    if (!connected) {
+      const dataDir = path.resolve(process.cwd(), '.pgdata');
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+
+      const pidFile = path.join(dataDir, 'postmaster.pid');
+      if (fs.existsSync(pidFile)) {
+        try {
+          fs.unlinkSync(pidFile);
+        } catch {
+          // ignore
+        }
+      }
+
+      try {
+        pgliteClient = new PGlite(dataDir);
+        await pgliteClient.waitReady;
+      } catch (pglErr: any) {
+        console.warn('[DB] Re-initializing clean PGlite storage:', pglErr.message);
+        fs.rmSync(dataDir, { recursive: true, force: true });
+        fs.mkdirSync(dataDir, { recursive: true });
+        pgliteClient = new PGlite(dataDir);
+        await pgliteClient.waitReady;
+      }
+
+      dbInstance = drizzlePglite(pgliteClient, { schema });
+      console.log('[DB] Local PostgreSQL engine (PGlite) initialized successfully at', dataDir);
     }
   } else {
     // In production, strictly require DATABASE_URL
@@ -90,8 +171,26 @@ export async function initDatabaseConnection(): Promise<AnyPgDatabase> {
       fs.mkdirSync(dataDir, { recursive: true });
     }
 
-    pgliteClient = new PGlite(dataDir);
-    await pgliteClient.waitReady;
+    const pidFile = path.join(dataDir, 'postmaster.pid');
+    if (fs.existsSync(pidFile)) {
+      try {
+        fs.unlinkSync(pidFile);
+      } catch {
+        // ignore
+      }
+    }
+
+    try {
+      pgliteClient = new PGlite(dataDir);
+      await pgliteClient.waitReady;
+    } catch (pglErr: any) {
+      console.warn('[DB] Re-initializing clean PGlite storage:', pglErr.message);
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.mkdirSync(dataDir, { recursive: true });
+      pgliteClient = new PGlite(dataDir);
+      await pgliteClient.waitReady;
+    }
+
     dbInstance = drizzlePglite(pgliteClient, { schema });
     console.log('[DB] Local PostgreSQL engine (PGlite) initialized successfully at', dataDir);
   }
