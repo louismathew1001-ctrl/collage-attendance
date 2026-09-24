@@ -12,8 +12,8 @@ import { isPostgresMode } from './server/db/flags.ts';
 
 async function startServer() {
   const app = express();
-  // Dynamic port binding from Render with local development fallback
-  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  // AI Studio preview dev server must always run on port 3000
+  const PORT = 3000;
 
   // 1. Disable technology disclosure headers
   app.disable('x-powered-by');

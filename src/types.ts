@@ -17,6 +17,8 @@ export interface User {
   facultyId?: string;
   studentId?: string;
   isActive?: boolean;
+  isClassTeacher?: boolean;
+  classTeacherClassId?: string;
   accountStatus?: AccountStatus;
   mustChangePassword?: boolean;
   credentialsIssuedAt?: string;
@@ -73,6 +75,8 @@ export interface LoginResponse {
   redirectPath: string;
 }
 
+export type DepartmentType = 'ACADEMIC' | 'ADMINISTRATIVE';
+
 export interface Department {
   id: string;
   code: string;
@@ -80,16 +84,56 @@ export interface Department {
   hodFacultyId: string;
   established: number;
   location: string;
+  type?: DepartmentType;
+}
+
+export interface OfficialDepartmentDefinition {
+  id: string;
+  code: string;
+  name: string;
+  type: DepartmentType;
+  description?: string;
+}
+
+export const CATHOLICATE_OFFICIAL_UNITS: OfficialDepartmentDefinition[] = [
+  { id: 'dept-eng', code: 'ENG', name: 'English', type: 'ACADEMIC' },
+  { id: 'dept-mal', code: 'MAL', name: 'Malayalam', type: 'ACADEMIC' },
+  { id: 'dept-hin', code: 'HIN', name: 'Hindi', type: 'ACADEMIC' },
+  { id: 'dept-phy', code: 'PHY', name: 'Physics', type: 'ACADEMIC' },
+  { id: 'dept-che', code: 'CHE', name: 'Chemistry', type: 'ACADEMIC' },
+  { id: 'dept-ct',  code: 'CT',  name: 'Commerce & Tourism', type: 'ACADEMIC' },
+  { id: 'dept-his', code: 'HIS', name: 'History', type: 'ACADEMIC' },
+  { id: 'dept-mat', code: 'MAT', name: 'Mathematics', type: 'ACADEMIC' },
+  { id: 'dept-bot', code: 'BOT', name: 'Botany', type: 'ACADEMIC' },
+  { id: 'dept-zoo', code: 'ZOO', name: 'Zoology', type: 'ACADEMIC' },
+  { id: 'dept-syr', code: 'SYR', name: 'Syriac', type: 'ACADEMIC' },
+  { id: 'dept-eco', code: 'ECO', name: 'Economics', type: 'ACADEMIC' },
+  { id: 'dept-ped', code: 'PED', name: 'Physical Education', type: 'ACADEMIC' },
+  { id: 'dept-ca',  code: 'CA',  name: 'Computer Applications', type: 'ACADEMIC' },
+  { id: 'dept-adm', code: 'ADM', name: 'Administrative Staff', type: 'ADMINISTRATIVE' },
+];
+
+export interface Programme {
+  id: string;
+  departmentId: string;
+  name: string;
+  code: string;
+  level: 'UG' | 'PG' | 'DIPLOMA';
+  durationYears: number;
+  totalSemesters: number;
+  isActive: boolean;
 }
 
 export interface ClassSection {
   id: string;
   name: string;
   departmentId: string;
+  programmeId?: string; // Decoupled: Programme/Course identity (e.g. BA English, BSc Physics)
+  programmeName?: string;
   semester: number;
-  year?: number; // 1 | 2 | 3 | 4
-  yearLabel?: string; // '1st Year' | '2nd Year' | '3rd Year' | '4th Year'
-  section?: string; // 'A' | 'B'
+  year?: number;
+  yearLabel?: string;
+  section?: string;
   academicYear: string;
 }
 

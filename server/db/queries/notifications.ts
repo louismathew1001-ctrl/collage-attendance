@@ -67,3 +67,30 @@ export async function getUnreadNotificationCountFromPg(
 
   return Number(res?.total || 0);
 }
+
+/**
+ * Creates a notification in PostgreSQL.
+ */
+export async function createNotificationInPg(data: {
+  recipientUserId: string;
+  recipientFacultyId?: string;
+  type: string;
+  title: string;
+  message: string;
+  attendanceSessionId?: string;
+  metadata?: any;
+}): Promise<void> {
+  const pg = getDb();
+  await pg.insert(schema.notifications).values({
+    id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    recipientUserId: data.recipientUserId,
+    recipientFacultyId: data.recipientFacultyId || null,
+    type: data.type,
+    title: data.title,
+    message: data.message,
+    attendanceSessionId: data.attendanceSessionId || null,
+    isRead: false,
+    metadata: data.metadata || null,
+    createdAt: new Date(),
+  });
+}

@@ -315,6 +315,25 @@ class ApiClient {
     } | null;
     departments: { id: string; name: string; code: string }[];
     academicYears: { year: number; label: string }[];
+    teachingAssignments?: {
+      classId: string;
+      className: string;
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string;
+      semester?: number;
+      isSubstitute?: boolean;
+      substituteReason?: string;
+    }[];
+    classTeacherAssignments?: {
+      classId: string;
+      className?: string;
+      departmentId: string;
+      departmentName?: string;
+      academicYear: number;
+      academicSession?: string;
+    }[];
+    isClassTeacher?: boolean;
   }> {
     return this.request('/api/attendance/teacher-context');
   }
@@ -347,6 +366,46 @@ class ApiClient {
     } | null;
   }> {
     return this.request(`/api/attendance/roster?departmentId=${encodeURIComponent(params.departmentId)}&academicYear=${params.academicYear}`);
+  }
+
+  public async getClassAttendanceOverview(classId?: string): Promise<{
+    classDetails: {
+      id: string;
+      name: string;
+      departmentId: string;
+      departmentName?: string;
+      academicYear: number;
+      semester: number;
+    };
+    totalSessions: number;
+    sessions: {
+      id: string;
+      date: string;
+      timeSlot: string;
+      totalStudents: number;
+      presentCount: number;
+      absentCount: number;
+      lateCount: number;
+      excusedCount: number;
+      facultyName: string;
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string;
+    }[];
+    studentSummaries: {
+      id: string;
+      name: string;
+      registerNumber: string;
+      email: string;
+      totalSessions: number;
+      attendedSessions: number;
+      absentSessions: number;
+      overallPercentage: number;
+      isShortage: boolean;
+    }[];
+  }> {
+    const q = classId ? `?classId=${encodeURIComponent(classId)}` : '';
+    return this.request(`/api/attendance/class-overview${q}`);
   }
 
   public async checkDuplicateAttendanceSession(params: {

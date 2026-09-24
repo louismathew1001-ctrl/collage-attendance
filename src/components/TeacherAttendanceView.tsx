@@ -19,6 +19,7 @@ import {
   History,
   Send,
   AlertTriangle,
+  BookOpen,
 } from 'lucide-react';
 
 interface TeacherContext {
@@ -38,6 +39,25 @@ interface TeacherContext {
   } | null;
   departments: { id: string; name: string; code: string }[];
   academicYears: { year: number; label: string }[];
+  teachingAssignments?: {
+    classId: string;
+    className: string;
+    subjectId: string;
+    subjectName: string;
+    subjectCode: string;
+    semester?: number;
+    isSubstitute?: boolean;
+    substituteReason?: string;
+  }[];
+  classTeacherAssignments?: {
+    classId: string;
+    className?: string;
+    departmentId: string;
+    departmentName?: string;
+    academicYear: number;
+    academicSession?: string;
+  }[];
+  isClassTeacher?: boolean;
 }
 
 interface SanitizedStudent {
@@ -60,8 +80,10 @@ export const TeacherAttendanceView: React.FC = () => {
   const [loadingContext, setLoadingContext] = useState<boolean>(true);
   const [contextError, setContextError] = useState<string | null>(null);
 
-  // Step 1: Department
+  // Step 1: Department & Class
   const [selectedDeptId, setSelectedDeptId] = useState<string>('');
+  const [selectedClassId, setSelectedClassId] = useState<string>('');
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
 
   // Step 2: Academic Year & Session Metadata
   const [selectedYear, setSelectedYear] = useState<number>(1);
@@ -105,6 +127,13 @@ export const TeacherAttendanceView: React.FC = () => {
     try {
       const res = await api.getTeacherAttendanceContext();
       setContext(res);
+      if (res.teachingAssignments && res.teachingAssignments.length > 0) {
+        const first = res.teachingAssignments[0];
+        setSelectedClassId(first.classId);
+        setSelectedSubjectId(first.subjectId);
+      } else if (res.subject) {
+        setSelectedSubjectId(res.subject.id);
+      }
       if (res.departments && res.departments.length > 0) {
         // Pre-select first department if none selected
         setSelectedDeptId(res.departments[0].id);
@@ -225,9 +254,12 @@ export const TeacherAttendanceView: React.FC = () => {
         remarks: remarksMap[s.id] || undefined,
       }));
 
+      const effectiveSubjectId = selectedSubjectId || context.subject?.id;
       const payload = {
         departmentId: selectedDeptId,
         academicYear: selectedYear,
+        classId: selectedClassId || undefined,
+        subjectId: effectiveSubjectId,
         date,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         timeSlot,
@@ -484,10 +516,71 @@ export const TeacherAttendanceView: React.FC = () => {
                   <span>Target Class & Session Configuration</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Select any college department and academic year to load the student roster
+                  Select your assigned teaching class or choose any department and academic year
                 </p>
               </div>
             </div>
+
+            {/* Quick Selector for Assigned Teaching Classes & Substitutes */}
+            {context.teachingAssignments && context.teachingAssignments.length > 0 && (
+              <div className="p-3 bg-indigo-50/50 rounded-xl border border-indigo-100 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-indigo-900 flex items-center space-x-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>My Assigned Classes & Active Substitutions:</span>
+                  </span>
+                  <span className="text-[11px] text-indigo-600 font-medium">
+                    Click to auto-configure class & subject
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {Array.from(
+                    new Set(context.teachingAssignments.map((a) => a.classId))
+                  ).map((cId) => {
+                    const assign = context.teachingAssignments!.find((a) => a.classId === cId)!;
+                    const isSelected = selectedClassId === cId;
+                    const isSub = assign.isSubstitute;
+
+                    return (
+                      <button
+                        key={cId}
+                        type="button"
+                        onClick={() => {
+                          setSelectedClassId(cId);
+                          // Auto-select subject for this class
+                          const matching = context.teachingAssignments!.filter(
+                            (a) => a.classId === cId
+                          );
+                          if (matching.length === 1) {
+                            setSelectedSubjectId(matching[0].subjectId);
+                          } else if (matching.length > 1) {
+                            setSelectedSubjectId(matching[0].subjectId);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 border ${
+                          isSelected
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50/50'
+                        }`}
+                      >
+                        <span>{assign.className}</span>
+                        {isSub && (
+                          <span
+                            className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase ${
+                              isSelected
+                                ? 'bg-amber-400 text-amber-950'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            Substitute
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Step 1: Select Department (All 10 Departments) */}
@@ -601,21 +694,64 @@ export const TeacherAttendanceView: React.FC = () => {
                 <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-xs">
                   <Lock className="w-4 h-4" />
                 </div>
-                <div>
-                  <div className="flex items-center space-x-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-800">
-                      Step 3: Subject (Auto-Resolved)
-                    </span>
-                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-200/70 text-indigo-900">
-                      Read-Only
-                    </span>
-                  </div>
-                  <div className="text-sm font-bold text-slate-900 mt-0.5">
-                    {context.subject?.name || 'Assigned Teaching Subject'}
-                  </div>
-                  <div className="text-xs text-indigo-700 font-medium">
-                    Code: {context.subject?.code || 'N/A'} • Securely linked to teacher profile
-                  </div>
+                <div className="flex-1">
+                  {(() => {
+                    const classAssignedSubjects = (context.teachingAssignments || []).filter(
+                      (a) => a.classId === selectedClassId
+                    );
+
+                    if (classAssignedSubjects.length > 1) {
+                      return (
+                        <div>
+                          <div className="flex items-center space-x-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-800">
+                              Step 3: Subject (Assigned Options)
+                            </span>
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-200/70 text-indigo-900">
+                              {classAssignedSubjects.length} Assigned
+                            </span>
+                          </div>
+                          <select
+                            value={selectedSubjectId}
+                            onChange={(e) => setSelectedSubjectId(e.target.value)}
+                            className="mt-1 w-full px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          >
+                            {classAssignedSubjects.map((s) => (
+                              <option key={s.subjectId} value={s.subjectId}>
+                                {s.subjectCode} - {s.subjectName} {s.isSubstitute ? '(Substitute)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    }
+
+                    const singleAssign = classAssignedSubjects[0];
+                    const effectiveSubName =
+                      singleAssign?.subjectName || context.subject?.name || 'Assigned Teaching Subject';
+                    const effectiveSubCode =
+                      singleAssign?.subjectCode || context.subject?.code || 'N/A';
+                    const isSub = singleAssign?.isSubstitute;
+
+                    return (
+                      <div>
+                        <div className="flex items-center space-x-1.5">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-800">
+                            Step 3: Subject (Auto-Resolved)
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-200/70 text-indigo-900">
+                            {isSub ? 'Authorized Substitute' : 'Auto-Selected'}
+                          </span>
+                        </div>
+                        <div className="text-sm font-bold text-slate-900 mt-0.5">
+                          {effectiveSubName}
+                        </div>
+                        <div className="text-xs text-indigo-700 font-medium">
+                          Code: {effectiveSubCode} • Securely linked to teacher assignment
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

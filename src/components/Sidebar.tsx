@@ -17,6 +17,8 @@ import {
   LogOut,
   X,
   KeyRound,
+  Bell,
+  BarChart3,
 } from 'lucide-react';
 import { User } from '../types.ts';
 
@@ -56,19 +58,29 @@ export function getNavItemsForUser(user: User | null): NavItem[] {
       { id: 'roster-requests', label: 'Personnel Requests', icon: UserPlus },
     ];
   } else if (user.role === 'FACULTY') {
-    return [
-      { id: 'overview', label: 'Teaching Overview', icon: LayoutDashboard },
-      { id: 'profile', label: 'My Profile', icon: UserCheck },
-      { id: 'department', label: 'My Department', icon: Building2 },
-      { id: 'classes', label: 'My Classes', icon: Layers },
-      { id: 'subjects', label: 'My Subjects', icon: BookOpen },
-      { id: 'students', label: 'My Students', icon: GraduationCap },
-      { id: 'credentials', label: 'Class Credentials', icon: KeyRound },
+    const isClassTeacher = Boolean(user.isClassTeacher);
+
+    const baseItems: NavItem[] = [
       { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-      { id: 'exams', label: 'Exams & Marks', icon: Award },
-      { id: 'my-attendance', label: 'My Attendance', icon: Clock },
+      { id: 'my-teaching', label: 'My Teaching Assignments', icon: BookOpen },
       { id: 'leaves', label: 'Leave Applications', icon: FileText },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
     ];
+
+    if (isClassTeacher) {
+      return [
+        ...baseItems,
+        { id: 'my-class', label: 'My Class', icon: Layers },
+        { id: 'class-attendance', label: 'Class Attendance Overview', icon: BarChart3 },
+        { id: 'credentials', label: 'Student Credentials', icon: KeyRound },
+        { id: 'exams', label: 'Marks Entry', icon: Award },
+      ];
+    } else {
+      return [
+        ...baseItems,
+        { id: 'my-attendance', label: 'My Attendance', icon: Clock },
+      ];
+    }
   } else if (user.role === 'STUDENT') {
     return [
       { id: 'profile', label: 'My Profile', icon: UserCheck },

@@ -11,6 +11,7 @@ export function mapDepartmentRow(row: typeof schema.departments.$inferSelect): D
     id: row.id,
     code: row.code,
     name: row.name,
+    type: (row.type as any) || 'ACADEMIC',
     hodFacultyId: row.hodFacultyId || '',
     established: row.established,
     location: row.location,

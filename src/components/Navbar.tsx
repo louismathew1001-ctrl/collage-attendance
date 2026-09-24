@@ -204,7 +204,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-slate-500 mt-1">
-                        Principal Administrator demo account:
+                        Switch demo account persona:
                       </p>
                     </div>
 

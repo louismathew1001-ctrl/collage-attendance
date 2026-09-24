@@ -344,7 +344,7 @@ const MainLayout: React.FC = () => {
           )}
 
           {currentUser.role === 'FACULTY' && currentUser.facultyPosition !== 'HOD' && (
-            <TeacherDashboard activeTab={activeTab} />
+            <TeacherDashboard activeTab={activeTab} onNavigateTab={setActiveTab} />
           )}
 
           {currentUser.role === 'STUDENT' && <StudentDashboard activeTab={activeTab} />}

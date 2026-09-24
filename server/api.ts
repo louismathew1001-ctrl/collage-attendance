@@ -495,20 +495,41 @@ apiRouter.get('/auth/personas', async (_req: Request, res: Response) => {
   if (isPostgresMode()) {
     try {
       const allUsers = await pgQueries.getAllUsersFromPg();
-      const users = allUsers.filter((u) => u.role === 'ADMIN' && u.facultyPosition === 'PRINCIPAL');
+      const principal = allUsers.find((u) => u.username === 'principal') || allUsers.find((u) => u.role === 'ADMIN');
+      const hod = allUsers.find((u) => u.username === 'hod') || allUsers.find((u) => u.facultyPosition === 'HOD');
+      const classTeacher = allUsers.find((u) => u.username === 'classteacher') || allUsers.find((u) => u.role === 'FACULTY' && u.facultyPosition === 'TEACHER');
+      const subjectTeacher = allUsers.find((u) => u.username === 'teacher') || allUsers.find((u) => u.role === 'FACULTY' && u.id !== classTeacher?.id && u.facultyPosition === 'TEACHER');
+      const student = allUsers.find((u) => u.username === 'student') || allUsers.find((u) => u.role === 'STUDENT');
 
-      const personas = users.map((u) => ({
-        id: u.id,
-        username: u.username,
-        name: u.name,
-        email: u.email,
-        role: u.role,
-        facultyPosition: u.facultyPosition,
-        departmentId: u.departmentId,
-        facultyId: u.facultyId,
-        studentId: u.studentId,
-        detail: 'College Principal (Full Campus Access)',
-      }));
+      const targetUsers = [principal, hod, classTeacher, subjectTeacher, student].filter(Boolean) as typeof allUsers;
+
+      const personas = targetUsers.map((u) => {
+        let detail = 'College Member';
+        if (u.role === 'ADMIN' || u.facultyPosition === 'PRINCIPAL') {
+          detail = 'College Principal (Full Campus Administrator)';
+        } else if (u.facultyPosition === 'HOD') {
+          detail = 'Head of Department (Computer Applications)';
+        } else if (u.username === 'classteacher' || u.id === classTeacher?.id) {
+          detail = 'Class Teacher (Administrative Owner of Class - Can Enter Marks)';
+        } else if (u.role === 'FACULTY') {
+          detail = 'Subject Teacher (Lecture Instructor - Attendance Only, Marks Restricted)';
+        } else if (u.role === 'STUDENT') {
+          detail = 'Student (Catholicate College)';
+        }
+
+        return {
+          id: u.id,
+          username: u.username,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          facultyPosition: u.facultyPosition,
+          departmentId: u.departmentId,
+          facultyId: u.facultyId,
+          studentId: u.studentId,
+          detail,
+        };
+      });
 
       res.json({ personas });
       return;
@@ -519,9 +540,12 @@ apiRouter.get('/auth/personas', async (_req: Request, res: Response) => {
     }
   }
 
-  const users = db
-    .getAllUsers()
-    .filter((u) => u.role === 'ADMIN' && u.facultyPosition === 'PRINCIPAL');
+  const allMemUsers = db.getAllUsers();
+  const memPrincipal = allMemUsers.find((u) => u.role === 'ADMIN' && u.facultyPosition === 'PRINCIPAL');
+  const memHod = allMemUsers.find((u) => u.facultyPosition === 'HOD');
+  const memTeacher = allMemUsers.find((u) => u.role === 'FACULTY' && u.facultyPosition === 'TEACHER');
+  const memStudent = allMemUsers.find((u) => u.role === 'STUDENT');
+  const users = [memPrincipal, memHod, memTeacher, memStudent].filter(Boolean) as typeof allMemUsers;
   const state = db.getState();
 
   const personas = users.map((u) => {
@@ -1476,6 +1500,92 @@ apiRouter.get('/attendance/teacher-context', requireAuth, async (req: Request, r
         const subject = await pgQueries.getFacultyLinkedSubjectFromPg(faculty.id);
         const depts = await pgQueries.getAllActiveDepartmentsFromPg();
 
+        // Fetch teaching assignments
+        const pg = (await import('./db/connection.ts')).getDb();
+        const schema = await import('./db/schema.ts');
+        const { eq, and, lte, gte } = await import('drizzle-orm');
+
+        const directTeaching = await pg
+          .select({
+            classId: schema.facultyAssignments.classId,
+            className: schema.classes.name,
+            subjectId: schema.facultyAssignments.subjectId,
+            subjectName: schema.subjects.name,
+            subjectCode: schema.subjects.code,
+            semester: schema.facultyAssignments.semester,
+            isSubstitute: schema.facultyAssignments.isActive, // placeholder for boolean false
+          })
+          .from(schema.facultyAssignments)
+          .innerJoin(schema.classes, eq(schema.facultyAssignments.classId, schema.classes.id))
+          .innerJoin(schema.subjects, eq(schema.facultyAssignments.subjectId, schema.subjects.id))
+          .where(
+            and(
+              eq(schema.facultyAssignments.facultyId, faculty.id),
+              eq(schema.facultyAssignments.isActive, true)
+            )
+          );
+
+        // Fetch active substitute assignments
+        const now = new Date();
+        const subs = await pg
+          .select({
+            classId: schema.temporarySubstituteAssignments.classId,
+            className: schema.classes.name,
+            subjectId: schema.temporarySubstituteAssignments.subjectId,
+            subjectName: schema.subjects.name,
+            subjectCode: schema.subjects.code,
+            reason: schema.temporarySubstituteAssignments.reason,
+            validFrom: schema.temporarySubstituteAssignments.validFrom,
+            validUntil: schema.temporarySubstituteAssignments.validUntil,
+          })
+          .from(schema.temporarySubstituteAssignments)
+          .innerJoin(schema.classes, eq(schema.temporarySubstituteAssignments.classId, schema.classes.id))
+          .innerJoin(schema.subjects, eq(schema.temporarySubstituteAssignments.subjectId, schema.subjects.id))
+          .where(
+            and(
+              eq(schema.temporarySubstituteAssignments.substituteFacultyId, faculty.id),
+              lte(schema.temporarySubstituteAssignments.validFrom, now),
+              gte(schema.temporarySubstituteAssignments.validUntil, now),
+              eq(schema.temporarySubstituteAssignments.isActive, true)
+            )
+          );
+
+        const teachingAssignments = [
+          ...directTeaching.map((dt) => ({ ...dt, isSubstitute: false })),
+          ...subs.map((s) => ({
+            classId: s.classId,
+            className: s.className,
+            subjectId: s.subjectId,
+            subjectName: s.subjectName,
+            subjectCode: s.subjectCode,
+            semester: 1,
+            isSubstitute: true,
+            substituteReason: s.reason,
+          })),
+        ];
+
+        // Fetch class teacher assignments
+        const ctRows = await pg
+          .select({
+            classId: schema.classTeacherAssignments.classId,
+            className: schema.classes.name,
+            departmentId: schema.classTeacherAssignments.departmentId,
+            departmentName: schema.departments.name,
+            academicYear: schema.classTeacherAssignments.academicYear,
+            academicSession: schema.classTeacherAssignments.academicSession,
+          })
+          .from(schema.classTeacherAssignments)
+          .leftJoin(schema.classes, eq(schema.classTeacherAssignments.classId, schema.classes.id))
+          .leftJoin(schema.departments, eq(schema.classTeacherAssignments.departmentId, schema.departments.id))
+          .where(
+            and(
+              eq(schema.classTeacherAssignments.facultyId, faculty.id),
+              eq(schema.classTeacherAssignments.isActive, true)
+            )
+          );
+
+        const isClassTeacher = ctRows.length > 0;
+
         res.json({
           teacher: {
             id: faculty.id,
@@ -1502,6 +1612,9 @@ apiRouter.get('/attendance/teacher-context', requireAuth, async (req: Request, r
             { year: 3, label: '3. 3rd Year' },
             { year: 4, label: '4. 4th Year' },
           ],
+          teachingAssignments,
+          classTeacherAssignments: ctRows,
+          isClassTeacher,
         });
         return;
       }
@@ -1593,9 +1706,11 @@ apiRouter.get('/attendance/roster', requireAuth, async (req: Request, res: Respo
 
   if (isPostgresReadsEnabled()) {
     try {
-      const students = await pgQueries.getSanitizedRosterFromPg(departmentId as string, yearNum);
-      const classTeacher = await pgQueries.getClassTeacherFromPg(departmentId as string, yearNum);
-      const hod = await pgQueries.getDepartmentHodFromPg(departmentId as string);
+      const [students, classTeacher, hod] = await Promise.all([
+        pgQueries.getSanitizedRosterFromPg(departmentId as string, yearNum),
+        pgQueries.getClassTeacherFromPg(departmentId as string, yearNum),
+        pgQueries.getDepartmentHodFromPg(departmentId as string),
+      ]);
 
       res.json({
         departmentId,
@@ -1708,7 +1823,7 @@ apiRouter.get('/attendance/check-duplicate', requireAuth, async (req: Request, r
 // --- Save Attendance Session (With Auto-Resolved Subject & Real In-App Notifications) ---
 apiRouter.post('/attendance/session', requireAuth, async (req: Request, res: Response) => {
   const user: User = (req as any).user;
-  const { departmentId, academicYear, date, time, timeSlot, studentRecords, overwrite } = req.body;
+  const { departmentId, academicYear, date, time, timeSlot, studentRecords, overwrite, classId, subjectId } = req.body;
 
   // 1. Authenticated check
   if (!user) {
@@ -1741,8 +1856,9 @@ apiRouter.post('/attendance/session', requireAuth, async (req: Request, res: Res
         return;
       }
 
-      const subject = await pgQueries.getFacultyLinkedSubjectFromPg(facultyProfile.id);
-      if (!subject) {
+      const defaultSubject = await pgQueries.getFacultyLinkedSubjectFromPg(facultyProfile.id);
+      const effectiveSubjectId = subjectId || defaultSubject?.id;
+      if (!effectiveSubjectId) {
         res.status(400).json({ error: 'No linked subject found for this faculty profile.' });
         return;
       }
@@ -1772,6 +1888,8 @@ apiRouter.post('/attendance/session', requireAuth, async (req: Request, res: Res
         timeSlot: timeSlot.trim(),
         studentRecords,
         overwrite: Boolean(overwrite),
+        classId,
+        subjectId: effectiveSubjectId,
       });
 
       await pgQueries.recordAuditLog({
@@ -1918,6 +2036,145 @@ apiRouter.get('/attendance/sessions', requireAuth, async (req: Request, res: Res
   });
 
   res.json({ sessions, count: sessions.length });
+});
+
+// --- Get Class Attendance Overview for Class Teacher ---
+apiRouter.get('/attendance/class-overview', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (!user || user.role === 'STUDENT') {
+    res.status(403).json({ error: 'Forbidden: Students cannot access class attendance overview.' });
+    return;
+  }
+
+  const requestedClassId = (req.query.classId as string) || undefined;
+
+  try {
+    const { getDb } = await import('./db/connection.ts');
+    const schema = await import('./db/schema.ts');
+    const { eq, and, desc, sql, inArray } = await import('drizzle-orm');
+    const pg = getDb();
+
+    let targetClassId = requestedClassId;
+    if (!targetClassId && user.facultyId) {
+      const [myCta] = await pg
+        .select()
+        .from(schema.classTeacherAssignments)
+        .where(
+          and(
+            eq(schema.classTeacherAssignments.facultyId, user.facultyId),
+            eq(schema.classTeacherAssignments.isActive, true)
+          )
+        )
+        .limit(1);
+      targetClassId = myCta?.classId;
+    }
+
+    if (!targetClassId) {
+      const [firstClass] = await pg.select().from(schema.classes).limit(1);
+      targetClassId = firstClass?.id;
+    }
+
+    if (!targetClassId) {
+      res.status(404).json({ error: 'No class found.' });
+      return;
+    }
+
+    const [cls] = await pg
+      .select({
+        id: schema.classes.id,
+        name: schema.classes.name,
+        departmentId: schema.classes.departmentId,
+        departmentName: schema.departments.name,
+        academicYear: schema.classes.academicYear,
+        semester: schema.classes.semester,
+      })
+      .from(schema.classes)
+      .leftJoin(schema.departments, eq(schema.classes.departmentId, schema.departments.id))
+      .where(eq(schema.classes.id, targetClassId))
+      .limit(1);
+
+    if (!cls) {
+      res.status(404).json({ error: 'Class not found.' });
+      return;
+    }
+
+    const sessions = await pg
+      .select({
+        id: schema.attendanceSessions.id,
+        date: schema.attendanceSessions.attendanceDate,
+        timeSlot: schema.attendanceSessions.timeSlot,
+        totalStudents: schema.attendanceSessions.totalStudents,
+        presentCount: schema.attendanceSessions.presentCount,
+        absentCount: schema.attendanceSessions.absentCount,
+        lateCount: schema.attendanceSessions.lateCount,
+        excusedCount: schema.attendanceSessions.excusedCount,
+        facultyName: schema.attendanceSessions.createdBy,
+        subjectId: schema.attendanceSessions.subjectId,
+        subjectName: schema.subjects.name,
+        subjectCode: schema.subjects.code,
+      })
+      .from(schema.attendanceSessions)
+      .leftJoin(schema.subjects, eq(schema.attendanceSessions.subjectId, schema.subjects.id))
+      .where(
+        sql`${schema.attendanceSessions.classId} = ${targetClassId} OR (${schema.attendanceSessions.departmentId} = ${cls.departmentId} AND ${schema.attendanceSessions.academicYear} = ${cls.academicYear})`
+      )
+      .orderBy(desc(schema.attendanceSessions.attendanceDate));
+
+    const students = await pg
+      .select({
+        id: schema.students.id,
+        name: schema.students.name,
+        registerNumber: schema.students.registerNumber,
+        email: schema.students.email,
+      })
+      .from(schema.students)
+      .where(eq(schema.students.classId, targetClassId));
+
+    const sessionIds = sessions.map((s) => s.id);
+    let records: { studentId: string; status: string; attendanceSessionId: string }[] = [];
+    if (sessionIds.length > 0 && students.length > 0) {
+      records = await pg
+        .select({
+          studentId: schema.attendanceRecords.studentId,
+          status: schema.attendanceRecords.status,
+          attendanceSessionId: schema.attendanceRecords.attendanceSessionId,
+        })
+        .from(schema.attendanceRecords)
+        .where(inArray(schema.attendanceRecords.attendanceSessionId, sessionIds));
+    }
+
+    const totalSessions = sessions.length;
+
+    const studentSummaries = students.map((s) => {
+      const studentRecs = records.filter((r) => r.studentId === s.id);
+      const attendedCount = studentRecs.filter(
+        (r) => r.status === 'PRESENT' || r.status === 'LATE' || r.status === 'EXCUSED'
+      ).length;
+      const absentCount = studentRecs.filter((r) => r.status === 'ABSENT').length;
+      const pct = totalSessions > 0 ? Math.round((attendedCount / totalSessions) * 100) : 100;
+      return {
+        id: s.id,
+        name: s.name,
+        registerNumber: s.registerNumber,
+        email: s.email,
+        totalSessions,
+        attendedSessions: attendedCount,
+        absentSessions: absentCount,
+        overallPercentage: pct,
+        isShortage: pct < 75,
+      };
+    });
+
+    res.json({
+      classDetails: cls,
+      totalSessions,
+      sessions,
+      studentSummaries,
+    });
+  } catch (err: any) {
+    console.error('[API] Class Overview Error:', err.message);
+    res.status(500).json({ error: 'Failed to retrieve class attendance overview: ' + err.message });
+  }
 });
 
 // --- Get Single Attendance Session Details ---
@@ -2664,13 +2921,27 @@ apiRouter.get('/marks', requireAuth, async (req: Request, res: Response) => {
   res.json({ marks });
 });
 
-// Submit / Edit Marks (Validation: 0 <= mark <= maxMark)
+// Submit / Edit Marks (Strict Class Teacher Only - Validation: 0 <= mark <= maxMark)
 apiRouter.post('/marks', requireAuth, async (req: Request, res: Response) => {
   const user: User = (req as any).user;
   const { examId, entries } = req.body;
 
   if (user.role === 'STUDENT') {
     res.status(403).json({ error: 'Students cannot enter or edit marks.' });
+    return;
+  }
+
+  // Principal cannot directly edit academic marks (Rule 14)
+  if (user.role === 'ADMIN') {
+    res.status(403).json({
+      error: 'Principal cannot directly enter or edit marks. Only the officially assigned Class Teacher may enter or edit marks.',
+    });
+    return;
+  }
+
+  // Teacher / HOD must have facultyId
+  if (!user.facultyId) {
+    res.status(403).json({ error: 'Faculty profile required to enter marks.' });
     return;
   }
 
@@ -2687,29 +2958,18 @@ apiRouter.post('/marks', requireAuth, async (req: Request, res: Response) => {
         return;
       }
 
-      if (user.role === 'FACULTY') {
-        if (user.facultyPosition === 'HOD' && exam.departmentId !== user.departmentId) {
-          res.status(403).json({ error: 'HOD cannot enter marks for another department.' });
-          return;
-        }
-        if (user.facultyPosition === 'TEACHER') {
-          const isAssigned = await pgQueries.isTeacherAssignedToClassAndSubjectFromPg(
-            user.facultyId || '',
-            exam.classId,
-            exam.subjectId
-          );
-          if (!isAssigned) {
-            res.status(403).json({
-              error: 'Teacher is not assigned to this exam class/subject and cannot enter marks.',
-            });
-            return;
-          }
-        }
+      // Check if user is the assigned Class Teacher for this class
+      const isClassTeacher = await pgQueries.isClassTeacherForClass(user.facultyId, exam.classId);
+      if (!isClassTeacher) {
+        res.status(403).json({
+          error: 'Forbidden: Only the officially assigned Class Teacher may enter or edit marks. Subject teachers and HODs are not authorized.',
+        });
+        return;
       }
 
-      const result = await pgQueries.submitMarksInPg(examId, entries, user.facultyId || 'fac-admin');
+      const result = await pgQueries.submitMarksInPg(examId, entries, user.facultyId, user.id);
       if (!result.success) {
-        res.status(400).json({ error: result.error });
+        res.status(403).json({ error: result.error });
         return;
       }
 
@@ -2727,7 +2987,9 @@ apiRouter.post('/marks', requireAuth, async (req: Request, res: Response) => {
       return;
     } catch (err: any) {
       console.error('[API] Error submitting marks in PG:', err.message);
-      res.status(500).json({ error: 'Database service unavailable. Failed to submit marks.' });
+      res.status(err.message.includes('FORBIDDEN') ? 403 : 500).json({
+        error: err.message || 'Database service unavailable. Failed to submit marks.',
+      });
       return;
     }
   }
@@ -2760,6 +3022,186 @@ apiRouter.post('/marks', requireAuth, async (req: Request, res: Response) => {
   }
 
   res.json({ success: true, updated: result.updated });
+});
+
+// Edit specific mark (Strict Class Teacher Only)
+apiRouter.patch('/marks/:id', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  const markId = req.params.id;
+  const { markObtained } = req.body;
+
+  if (user.role === 'STUDENT') {
+    res.status(403).json({ error: 'Forbidden: Students cannot edit marks.' });
+    return;
+  }
+  if (user.role === 'ADMIN') {
+    res.status(403).json({ error: 'Forbidden: Principal cannot directly edit marks.' });
+    return;
+  }
+  if (!user.facultyId) {
+    res.status(403).json({ error: 'Forbidden: Faculty account required.' });
+    return;
+  }
+  if (typeof markObtained !== 'number' || isNaN(markObtained)) {
+    res.status(400).json({ error: 'markObtained must be a valid number.' });
+    return;
+  }
+
+  try {
+    const updated = await pgQueries.updateMarkObtainedFromPg(user, markId, markObtained);
+    res.json({ success: true, mark: updated });
+  } catch (err: any) {
+    console.error('[API] Error updating mark:', err.message);
+    res.status(err.message.includes('FORBIDDEN') ? 403 : 400).json({ error: err.message });
+  }
+});
+
+// Delete specific mark (Strict Class Teacher Only)
+apiRouter.delete('/marks/:id', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  const markId = req.params.id;
+
+  if (user.role === 'STUDENT') {
+    res.status(403).json({ error: 'Forbidden: Students cannot delete marks.' });
+    return;
+  }
+  if (user.role === 'ADMIN') {
+    res.status(403).json({ error: 'Forbidden: Principal cannot directly delete marks.' });
+    return;
+  }
+  if (!user.facultyId) {
+    res.status(403).json({ error: 'Forbidden: Faculty account required.' });
+    return;
+  }
+
+  try {
+    await pgQueries.deleteMarkFromPg(user, markId);
+    res.json({ success: true, message: 'Mark deleted successfully.' });
+  } catch (err: any) {
+    console.error('[API] Error deleting mark:', err.message);
+    res.status(err.message.includes('FORBIDDEN') ? 403 : 400).json({ error: err.message });
+  }
+});
+
+// Get Mark Audit Logs (Principal, HOD, and Class Teacher scoped)
+apiRouter.get('/marks/audit-logs', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  const { classId, examId, studentId } = req.query as { classId?: string; examId?: string; studentId?: string };
+
+  if (user.role === 'STUDENT') {
+    res.status(403).json({ error: 'Forbidden: Students cannot view audit logs.' });
+    return;
+  }
+
+  try {
+    const logs = await pgQueries.getMarkAuditLogsFromPg(user, { classId, examId, studentId });
+    res.json({ logs });
+  } catch (err: any) {
+    console.error('[API] Error retrieving mark audit logs:', err.message);
+    res.status(500).json({ error: 'Failed to retrieve mark audit logs.' });
+  }
+});
+
+// Temporary Substitute Teaching Assignments (Rule 8)
+apiRouter.get('/substitutes', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role === 'STUDENT') {
+    res.status(403).json({ error: 'Forbidden: Students cannot view substitute assignments.' });
+    return;
+  }
+
+  try {
+    const pg = (await import('./db/connection.ts')).getDb();
+    const schema = await import('./db/schema.ts');
+    const { eq } = await import('drizzle-orm');
+
+    const subs = await pg
+      .select({
+        id: schema.temporarySubstituteAssignments.id,
+        substituteFacultyId: schema.temporarySubstituteAssignments.substituteFacultyId,
+        substituteFacultyName: schema.faculty.name,
+        classId: schema.temporarySubstituteAssignments.classId,
+        className: schema.classes.name,
+        subjectId: schema.temporarySubstituteAssignments.subjectId,
+        subjectName: schema.subjects.name,
+        validFrom: schema.temporarySubstituteAssignments.validFrom,
+        validUntil: schema.temporarySubstituteAssignments.validUntil,
+        authorizedBy: schema.temporarySubstituteAssignments.authorizedBy,
+        reason: schema.temporarySubstituteAssignments.reason,
+        isActive: schema.temporarySubstituteAssignments.isActive,
+      })
+      .from(schema.temporarySubstituteAssignments)
+      .innerJoin(schema.faculty, eq(schema.temporarySubstituteAssignments.substituteFacultyId, schema.faculty.id))
+      .innerJoin(schema.classes, eq(schema.temporarySubstituteAssignments.classId, schema.classes.id))
+      .innerJoin(schema.subjects, eq(schema.temporarySubstituteAssignments.subjectId, schema.subjects.id))
+      .where(eq(schema.temporarySubstituteAssignments.isActive, true));
+
+    res.json({ substitutes: subs });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/substitutes', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  // HOD or Principal can authorize
+  if (user.role !== 'ADMIN' && (user.role !== 'FACULTY' || user.facultyPosition !== 'HOD')) {
+    res.status(403).json({ error: 'Forbidden: Only HOD or Principal may authorize temporary substitute teaching.' });
+    return;
+  }
+
+  const { substituteFacultyId, classId, subjectId, validFrom, validUntil, reason } = req.body;
+  if (!substituteFacultyId || !classId || !subjectId || !validFrom || !validUntil) {
+    res.status(400).json({ error: 'Missing required substitute assignment fields.' });
+    return;
+  }
+
+  try {
+    const pg = (await import('./db/connection.ts')).getDb();
+    const schema = await import('./db/schema.ts');
+    const id = `sub-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+
+    await pg.insert(schema.temporarySubstituteAssignments).values({
+      id,
+      substituteFacultyId,
+      classId,
+      subjectId,
+      validFrom: new Date(validFrom),
+      validUntil: new Date(validUntil),
+      authorizedBy: user.name || user.username,
+      reason: reason || 'Class lecture coverage',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    res.json({ success: true, id, message: 'Temporary substitute assignment created.' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.delete('/substitutes/:id', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+  if (user.role !== 'ADMIN' && (user.role !== 'FACULTY' || user.facultyPosition !== 'HOD')) {
+    res.status(403).json({ error: 'Forbidden: Only HOD or Principal may revoke substitute teaching.' });
+    return;
+  }
+
+  try {
+    const pg = (await import('./db/connection.ts')).getDb();
+    const schema = await import('./db/schema.ts');
+    const { eq } = await import('drizzle-orm');
+
+    await pg
+      .update(schema.temporarySubstituteAssignments)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(eq(schema.temporarySubstituteAssignments.id, req.params.id));
+
+    res.json({ success: true, message: 'Substitute assignment revoked.' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ----------------------------------------------------

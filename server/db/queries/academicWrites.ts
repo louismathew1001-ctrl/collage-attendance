@@ -1,4 +1,4 @@
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and, sql, inArray } from 'drizzle-orm';
 import { getDb } from '../connection.ts';
 import * as schema from '../schema.ts';
 import {
@@ -104,18 +104,28 @@ export async function createExamInPg(data: {
 export async function submitMarksInPg(
   examId: string,
   entries: { studentId: string; markObtained: number }[],
-  enteredByFacultyId?: string
+  enteredByFacultyId?: string,
+  actorUserId?: string
 ): Promise<{ success: boolean; updatedCount: number; error?: string }> {
   const pg = getDb();
 
-  // 1. Verify exam exists and retrieve maximum mark
+  // 1. Verify faculty identity
+  if (!enteredByFacultyId) {
+    return {
+      success: false,
+      updatedCount: 0,
+      error: 'FORBIDDEN_NOT_CLASS_TEACHER: Only the officially assigned Class Teacher may enter or edit marks.',
+    };
+  }
+
+  // 2. Verify exam exists and retrieve maximum mark
   const examRows = await pg.select().from(schema.exams).where(eq(schema.exams.id, examId)).limit(1);
   if (examRows.length === 0) {
     return { success: false, updatedCount: 0, error: 'Assessment not found.' };
   }
   const exam = examRows[0];
 
-  // 2. Validate marks boundaries (Requirement 20: 0 <= mark <= maximumMark)
+  // 3. Validate marks boundaries (Requirement 20: 0 <= mark <= maximumMark)
   for (const entry of entries) {
     if (typeof entry.markObtained !== 'number' || isNaN(entry.markObtained)) {
       return { success: false, updatedCount: 0, error: 'Mark must be a valid number.' };
@@ -129,11 +139,67 @@ export async function submitMarksInPg(
     }
   }
 
-  // 3. Upsert marks in transaction
+  // 4. Verify all students belong to the class where enteredByFacultyId is the official Class Teacher
+  const studentIds = entries.map((e) => e.studentId);
+  const students = await pg
+    .select({
+      id: schema.students.id,
+      name: schema.students.name,
+      classId: schema.students.classId,
+    })
+    .from(schema.students)
+    .where(inArray(schema.students.id, studentIds));
+
+  if (students.length === 0) {
+    return { success: false, updatedCount: 0, error: 'No valid students found for mark entry.' };
+  }
+
+  // Get active class assignments for this class teacher
+  const ctaRows = await pg
+    .select({ classId: schema.classTeacherAssignments.classId })
+    .from(schema.classTeacherAssignments)
+    .where(
+      and(
+        eq(schema.classTeacherAssignments.facultyId, enteredByFacultyId),
+        eq(schema.classTeacherAssignments.isActive, true)
+      )
+    );
+  const authorizedClassIds = new Set(ctaRows.map((r) => r.classId).filter(Boolean));
+
+  for (const s of students) {
+    const studentClassId = exam.classId || s.classId;
+    if (!studentClassId || !authorizedClassIds.has(studentClassId)) {
+      return {
+        success: false,
+        updatedCount: 0,
+        error: `FORBIDDEN_NOT_CLASS_TEACHER: You are not the official Class Teacher for student '${s.name}' (class: ${studentClassId || 'unassigned'}). Subject teachers and other faculty are not authorized to enter or edit marks.`,
+      };
+    }
+  }
+
+  // 5. Upsert marks and record audit log in transaction
   let updatedCount = 0;
   await pg.transaction(async (tx) => {
     for (const entry of entries) {
+      const student = students.find((s) => s.id === entry.studentId);
+      const studentClassId = exam.classId || student?.classId || 'unknown';
+
+      // Check existing mark for audit logging
+      const existingMarks = await tx
+        .select()
+        .from(schema.marks)
+        .where(
+          and(
+            eq(schema.marks.studentId, entry.studentId),
+            eq(schema.marks.examId, examId)
+          )
+        )
+        .limit(1);
+
+      const isUpdate = existingMarks.length > 0;
+      const prevMark = isUpdate ? existingMarks[0].markObtained : null;
       const markId = `mrk-${examId}-${entry.studentId}`;
+
       await tx
         .insert(schema.marks)
         .values({
@@ -141,17 +207,33 @@ export async function submitMarksInPg(
           studentId: entry.studentId,
           examId,
           markObtained: entry.markObtained,
-          enteredByFacultyId: enteredByFacultyId || null,
+          enteredByFacultyId: enteredByFacultyId,
           enteredAt: new Date(),
         })
         .onConflictDoUpdate({
           target: [schema.marks.studentId, schema.marks.examId],
           set: {
             markObtained: entry.markObtained,
-            enteredByFacultyId: enteredByFacultyId || null,
+            enteredByFacultyId: enteredByFacultyId,
             updatedAt: new Date(),
           },
         });
+
+      // Permanent Audit Log
+      await tx.insert(schema.markAuditLogs).values({
+        id: `audit-mark-${Date.now()}-${entry.studentId}-${Math.random().toString(36).substring(2, 6)}`,
+        actorUserId: actorUserId || enteredByFacultyId,
+        actorFacultyId: enteredByFacultyId,
+        classId: studentClassId,
+        studentId: entry.studentId,
+        subjectId: exam.subjectId,
+        examId,
+        previousMark: prevMark !== null ? String(prevMark) : null,
+        newMark: String(entry.markObtained),
+        action: isUpdate ? 'MARK_UPDATED' : 'MARK_CREATED',
+        createdAt: new Date(),
+      });
+
       updatedCount++;
     }
   });

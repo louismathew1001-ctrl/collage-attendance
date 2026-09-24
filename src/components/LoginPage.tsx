@@ -310,18 +310,49 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <p className="text-[11px] text-slate-400 mb-2.5 leading-relaxed">
                 {dbStatus?.isEmpty
                   ? 'All college students and teachers are cleared (all 0). Only the Principal account is active.'
-                  : 'College database active with 4,000 students and 61 faculty across 10 departments.'}
+                  : 'College database active with 4,000 students and 61 faculty across 14 academic departments.'}
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={() => instantLogin('principal')}
                   disabled={isLoading || actionLoading}
-                  className="flex-1 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center justify-center space-x-1 transition disabled:opacity-50"
+                  className="py-1.5 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-[11px] flex items-center justify-center space-x-1 transition disabled:opacity-50"
+                  title="Sign in as Principal"
                 >
-                  <span>1-Click Principal Demo Login</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>Principal</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => instantLogin('hod')}
+                  disabled={isLoading || actionLoading}
+                  className="py-1.5 px-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[11px] flex items-center justify-center space-x-1 transition disabled:opacity-50"
+                  title="Sign in as Head of Department"
+                >
+                  <span>HOD</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => instantLogin('classteacher')}
+                  disabled={isLoading || actionLoading}
+                  className="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] flex items-center justify-center space-x-1 transition disabled:opacity-50"
+                  title="Sign in as Class Teacher"
+                >
+                  <span>Class Teacher</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => instantLogin('student')}
+                  disabled={isLoading || actionLoading}
+                  className="py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold text-[11px] flex items-center justify-center space-x-1 transition disabled:opacity-50"
+                  title="Sign in as Student"
+                >
+                  <span>Student</span>
+                  <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
             </div>
@@ -334,28 +365,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             >
               <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
               <span>
-                {showSeedHelper ? 'Hide Principal Demo Account' : 'Show Principal Demo Account (1-Click Login)'}
+                {showSeedHelper ? 'Hide Demo Accounts' : 'Show Demo Accounts (1-Click Login)'}
               </span>
             </button>
 
             {showSeedHelper && (
               <div className="p-3 bg-slate-950/90 border border-slate-800 rounded-xl text-left text-xs space-y-2 animate-in fade-in zoom-in-95 duration-100">
                 <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 text-slate-400 font-semibold text-[11px]">
-                  <span>DEMO ACCOUNT</span>
-                  <span>ACTIONS</span>
+                  <span>INSTITUTIONAL DEMO ACCOUNTS</span>
+                  <span className="text-[10px] text-slate-500 font-normal">Password: College@123</span>
                 </div>
 
-                {/* Principal / Admin Only */}
+                {/* 1. Principal Demo Account */}
                 <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
                   <div>
                     <div className="font-semibold text-indigo-300 flex items-center gap-1.5">
-                      <span>Dr. Alexander Vance</span>
+                      <span>Dr. Robert Sterling</span>
                       <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">
                         PRINCIPAL
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
                       Username: <span className="text-slate-200 font-mono font-semibold">principal</span>
+                      <span className="ml-2 text-slate-500">• Full Campus Oversight</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -370,6 +402,102 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       type="button"
                       onClick={() => instantLogin('principal')}
                       className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition"
+                    >
+                      Sign In
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. HOD Demo Account */}
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-amber-300 flex items-center gap-1.5">
+                      <span>Dr. Aarav Agarwal</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-950 text-amber-300 border border-amber-800">
+                        HOD
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Username: <span className="text-slate-200 font-mono font-semibold">hod</span>
+                      <span className="ml-2 text-slate-500">• Computer Applications</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fillTestAccount('hod')}
+                      className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition"
+                    >
+                      Fill
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => instantLogin('hod')}
+                      className="px-3 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold transition"
+                    >
+                      Sign In
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Class Teacher Demo Account */}
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-emerald-300 flex items-center gap-1.5">
+                      <span>Dr. Kevin Srinivasan</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+                        CLASS TEACHER
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Username: <span className="text-slate-200 font-mono font-semibold">classteacher</span>
+                      <span className="ml-2 text-slate-500">• English (2nd Year UG)</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fillTestAccount('classteacher')}
+                      className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition"
+                    >
+                      Fill
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => instantLogin('classteacher')}
+                      className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition"
+                    >
+                      Sign In
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4. Student Demo Account */}
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-sky-300 flex items-center gap-1.5">
+                      <span>Benjamin Williams</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-950 text-sky-300 border border-sky-800">
+                        STUDENT
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Username: <span className="text-slate-200 font-mono font-semibold">student</span>
+                      <span className="ml-2 text-slate-500">• Catholicate College</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fillTestAccount('student')}
+                      className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition"
+                    >
+                      Fill
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => instantLogin('student')}
+                      className="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition"
                     >
                       Sign In
                     </button>

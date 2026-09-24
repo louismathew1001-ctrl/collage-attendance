@@ -32,6 +32,7 @@ import {
   Check,
   X,
   RefreshCw,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   MarkAttendanceModal,
@@ -43,17 +44,23 @@ import {
 import { AttendanceTrendChart } from './AttendanceTrendChart.tsx';
 import { TeacherAttendanceView } from './TeacherAttendanceView.tsx';
 import { CredentialManagementView } from './CredentialManagementView.tsx';
+import { ClassAttendanceOverviewView } from './ClassAttendanceOverviewView.tsx';
+import { TeachingAssignmentsView } from './TeachingAssignmentsView.tsx';
+import { TeacherNotificationsView } from './TeacherNotificationsView.tsx';
+import { MyClassView } from './MyClassView.tsx';
 
 interface TeacherDashboardProps {
   activeTab: string;
+  onNavigateTab?: (tab: string) => void;
 }
 
-export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab }) => {
+export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab, onNavigateTab }) => {
   const { currentUser } = useAuth();
 
   const [profile, setProfile] = useState<Faculty | null>(null);
   const [department, setDepartment] = useState<Department | null>(null);
   const [assignments, setAssignments] = useState<FacultyAssignment[]>([]);
+  const [teachingAssignments, setTeachingAssignments] = useState<any[]>([]);
   const [classes, setClasses] = useState<ClassSection[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -136,6 +143,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab })
       setExams(exRes?.exams || []);
       setMarks(mkRes?.marks || []);
       setLeaves(lvRes?.leaves || []);
+
+      const teacherCtx = await api.getTeacherAttendanceContext().catch(() => null);
+      if (teacherCtx?.teachingAssignments) {
+        setTeachingAssignments(teacherCtx.teachingAssignments);
+      }
     } catch (e) {
       console.error('Failed to load teacher dashboard', e);
     } finally {
@@ -1085,9 +1097,79 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab })
   }
 
   // ========================================================
-  // TAB 8: EXAMS & MARK DISTRIBUTION
+  // TAB: MY TEACHING ASSIGNMENTS
   // ========================================================
-  if (activeTab === 'exams') {
+  if (activeTab === 'my-teaching') {
+    return (
+      <TeachingAssignmentsView
+        assignments={teachingAssignments}
+        onTakeAttendanceForAssignment={(classId, subjectId) => {
+          if (onNavigateTab) {
+            onNavigateTab('attendance');
+          }
+        }}
+      />
+    );
+  }
+
+  // ========================================================
+  // TAB: MY CLASS (Class Teacher Exclusive)
+  // ========================================================
+  if (activeTab === 'my-class') {
+    return <MyClassView onNavigateTab={onNavigateTab || (() => {})} />;
+  }
+
+  // ========================================================
+  // TAB: CLASS ATTENDANCE OVERVIEW (Class Teacher Exclusive)
+  // ========================================================
+  if (activeTab === 'class-attendance') {
+    return <ClassAttendanceOverviewView classId={currentUser?.classTeacherClassId} />;
+  }
+
+  // ========================================================
+  // TAB: NOTIFICATIONS
+  // ========================================================
+  if (activeTab === 'notifications') {
+    return <TeacherNotificationsView />;
+  }
+
+  // ========================================================
+  // TAB 8: EXAMS & MARK DISTRIBUTION (Class Teacher Exclusive)
+  // ========================================================
+  if (activeTab === 'exams' || activeTab === 'marks') {
+    if (!currentUser?.isClassTeacher) {
+      return (
+        <div className="space-y-6">
+          <div className="p-8 bg-white border border-rose-200 rounded-2xl shadow-xs text-center max-w-2xl mx-auto">
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4 border border-rose-100 shadow-xs">
+              <ShieldAlert className="w-7 h-7" />
+            </div>
+            <h3 className="text-lg font-bold text-slate-900">Academic Marks Entry Restricted</h3>
+            <p className="text-xs text-slate-600 mt-2 leading-relaxed">
+              <strong>College Academic Policy:</strong> ONLY the officially designated <strong>Class Teacher</strong> has administrative authority to enter, update, correct, or delete student marks for their assigned class batch.
+            </p>
+            <div className="mt-4 p-3 bg-slate-50 border border-slate-200 rounded-xl text-left text-xs space-y-1.5">
+              <div className="flex items-center space-x-2 text-slate-700">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span><strong>Your Role:</strong> Subject Teacher — Authorized for class attendance recording</span>
+              </div>
+              <div className="flex items-center space-x-2 text-slate-700">
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span><strong>Marks Status:</strong> Restricted to the Class Teacher (Server-enforced authorization)</span>
+              </div>
+            </div>
+            {onNavigateTab && (
+              <button
+                onClick={() => onNavigateTab('attendance')}
+                className="mt-5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+              >
+                Go to Attendance Recording
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

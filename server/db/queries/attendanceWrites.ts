@@ -1,4 +1,4 @@
-import { eq, and, sql, inArray } from 'drizzle-orm';
+import { eq, and, sql, inArray, gte, lte } from 'drizzle-orm';
 import { getDb } from '../connection.ts';
 import * as schema from '../schema.ts';
 import { AttendanceStatus, AttendanceSession, AttendanceRecord, User } from '../../../src/types.ts';
@@ -17,6 +17,8 @@ export interface SaveAttendanceSessionPgInput {
     remarks?: string;
   }[];
   overwrite?: boolean;
+  classId?: string;
+  subjectId?: string;
 }
 
 export interface SaveAttendanceSessionPgResult {
@@ -77,13 +79,59 @@ export async function saveAttendanceSessionInPg(
   }
   const facultyRecord = facultyRows[0];
 
-  if (!facultyRecord.subjectId) {
+  const subjectId = input.subjectId || facultyRecord.subjectId;
+  if (!subjectId) {
     throw new AttendanceValidationError(
       `Faculty member ${facultyRecord.name} does not have a linked teaching subject assigned.`,
       400
     );
   }
-  const subjectId = facultyRecord.subjectId;
+
+  // Check teaching assignment authorization (Subject Teacher, Substitute, or Class Teacher)
+  const isPrincipal = facultyUser.role === 'ADMIN';
+  const isHOD = facultyRecord.position === 'HOD' && facultyRecord.departmentId === departmentId;
+
+  // Direct teaching assignment in faculty_assignments
+  const assignedTeachingRows = await pg
+    .select()
+    .from(schema.facultyAssignments)
+    .where(
+      and(
+        eq(schema.facultyAssignments.facultyId, facultyId),
+        input.classId ? eq(schema.facultyAssignments.classId, input.classId) : sql`true`,
+        eq(schema.facultyAssignments.subjectId, subjectId),
+        eq(schema.facultyAssignments.isActive, true)
+      )
+    )
+    .limit(1);
+
+  // Temporary substitute assignment in temporary_substitute_assignments
+  const nowTime = new Date();
+  const substituteRows = await pg
+    .select()
+    .from(schema.temporarySubstituteAssignments)
+    .where(
+      and(
+        eq(schema.temporarySubstituteAssignments.substituteFacultyId, facultyId),
+        input.classId ? eq(schema.temporarySubstituteAssignments.classId, input.classId) : sql`true`,
+        eq(schema.temporarySubstituteAssignments.subjectId, subjectId),
+        lte(schema.temporarySubstituteAssignments.validFrom, nowTime),
+        gte(schema.temporarySubstituteAssignments.validUntil, nowTime),
+        eq(schema.temporarySubstituteAssignments.isActive, true)
+      )
+    )
+    .limit(1);
+
+  const isAssigned = assignedTeachingRows.length > 0;
+  const isSubstitute = substituteRows.length > 0;
+  const isLegacySubjectMatch = facultyRecord.subjectId === subjectId;
+
+  if (!isAssigned && !isSubstitute && !isPrincipal && !isHOD && !isLegacySubjectMatch) {
+    throw new AttendanceValidationError(
+      'FORBIDDEN_NOT_ASSIGNED: Faculty member is not assigned to teach this subject/class and has no active temporary substitute authorization.',
+      403
+    );
+  }
 
   // Verify subject exists
   const subjectRows = await pg

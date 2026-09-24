@@ -99,16 +99,16 @@ export async function findUserByIdentifierFromPg(
     const adminRows = await pg.select().from(schema.users).where(eq(schema.users.role, 'ADMIN')).limit(1);
     if (adminRows.length > 0) return adminRows[0];
   }
-  if (cleanLower === 'cse_hod' || cleanLower === 'cse-hod' || cleanLower === 'hod_cse') {
-    const hodRows = await pg.select().from(schema.users).where(and(eq(schema.users.departmentId, 'dept-cse'), eq(schema.users.facultyPosition, 'HOD'))).limit(1);
+  if (cleanLower === 'hod' || cleanLower === 'cse_hod' || cleanLower === 'cse-hod' || cleanLower === 'hod_cse') {
+    const hodRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'hod'), and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'HOD')))).limit(1);
     if (hodRows.length > 0) return hodRows[0];
   }
-  if (cleanLower === 'teacher_alan' || cleanLower === 'alan' || cleanLower === 'teacher') {
-    const teacherRows = await pg.select().from(schema.users).where(and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'TEACHER'), eq(schema.users.departmentId, 'dept-cse'))).limit(1);
+  if (cleanLower === 'classteacher' || cleanLower === 'class_teacher' || cleanLower === 'teacher' || cleanLower === 'teacher_alan' || cleanLower === 'alan') {
+    const teacherRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'classteacher'), and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'TEACHER')))).limit(1);
     if (teacherRows.length > 0) return teacherRows[0];
   }
-  if (cleanLower === 'student_john' || cleanLower === 'john' || cleanLower === 'student') {
-    const studentRows = await pg.select().from(schema.users).where(eq(schema.users.role, 'STUDENT')).limit(1);
+  if (cleanLower === 'student' || cleanLower === 'student_john' || cleanLower === 'john') {
+    const studentRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'student'), eq(schema.users.role, 'STUDENT'))).limit(1);
     if (studentRows.length > 0) return studentRows[0];
   }
 
@@ -221,6 +221,32 @@ export async function createSessionInPg(
 /**
  * Resolves safe authenticated User from PostgreSQL session token.
  */
+export async function enrichUserWithClassTeacherInfo(user: User): Promise<User> {
+  if (user.role === 'FACULTY' && user.facultyId) {
+    try {
+      const pg = getDb();
+      const ctRows = await pg
+        .select({ classId: schema.classTeacherAssignments.classId })
+        .from(schema.classTeacherAssignments)
+        .where(
+          and(
+            eq(schema.classTeacherAssignments.facultyId, user.facultyId),
+            eq(schema.classTeacherAssignments.isActive, true)
+          )
+        )
+        .limit(1);
+      return {
+        ...user,
+        isClassTeacher: ctRows.length > 0,
+        classTeacherClassId: ctRows[0]?.classId,
+      };
+    } catch {
+      return { ...user, isClassTeacher: false };
+    }
+  }
+  return { ...user, isClassTeacher: false };
+}
+
 export async function getUserFromSessionTokenFromPg(token: string): Promise<User | null> {
   if (!token) return null;
   const pg = getDb();
@@ -243,7 +269,8 @@ export async function getUserFromSessionTokenFromPg(token: string): Promise<User
     .limit(1);
 
   if (rows.length === 0) return null;
-  return mapUserRowToSafeUser(rows[0].user);
+  const safe = mapUserRowToSafeUser(rows[0].user);
+  return enrichUserWithClassTeacherInfo(safe);
 }
 
 /**
@@ -268,7 +295,8 @@ export async function getUserByIdFromPg(id: string): Promise<User | null> {
   const pg = getDb();
   const rows = await pg.select().from(schema.users).where(eq(schema.users.id, id)).limit(1);
   if (rows.length === 0) return null;
-  return mapUserRowToSafeUser(rows[0]);
+  const safe = mapUserRowToSafeUser(rows[0]);
+  return enrichUserWithClassTeacherInfo(safe);
 }
 
 /**
@@ -282,24 +310,46 @@ export async function getUserByUsernameFromPg(username: string): Promise<User | 
     .from(schema.users)
     .where(sql`lower(${schema.users.username}) = ${cleanLower}`)
     .limit(1);
-  if (rows.length > 0) return mapUserRowToSafeUser(rows[0]);
+  if (rows.length > 0) {
+    const safe = mapUserRowToSafeUser(rows[0]);
+    return enrichUserWithClassTeacherInfo(safe);
+  }
 
   // Demo shortcut aliases for test suite and quick lookup
   if (cleanLower === 'admin' || cleanLower === 'principal' || cleanLower === 'administrator' || cleanLower === 'superadmin') {
     const adminRows = await pg.select().from(schema.users).where(eq(schema.users.role, 'ADMIN')).limit(1);
-    if (adminRows.length > 0) return mapUserRowToSafeUser(adminRows[0]);
+    if (adminRows.length > 0) {
+      const safe = mapUserRowToSafeUser(adminRows[0]);
+      return enrichUserWithClassTeacherInfo(safe);
+    }
   }
-  if (cleanLower === 'cse_hod' || cleanLower === 'cse-hod' || cleanLower === 'hod_cse') {
-    const hodRows = await pg.select().from(schema.users).where(and(eq(schema.users.departmentId, 'dept-cse'), eq(schema.users.facultyPosition, 'HOD'))).limit(1);
-    if (hodRows.length > 0) return mapUserRowToSafeUser(hodRows[0]);
+  if (cleanLower === 'hod' || cleanLower === 'cse_hod' || cleanLower === 'cse-hod' || cleanLower === 'hod_cse') {
+    const hodRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'hod'), and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'HOD')))).limit(1);
+    if (hodRows.length > 0) {
+      const safe = mapUserRowToSafeUser(hodRows[0]);
+      return enrichUserWithClassTeacherInfo(safe);
+    }
   }
-  if (cleanLower === 'teacher_alan' || cleanLower === 'alan' || cleanLower === 'teacher') {
-    const teacherRows = await pg.select().from(schema.users).where(and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'TEACHER'), eq(schema.users.departmentId, 'dept-cse'))).limit(1);
-    if (teacherRows.length > 0) return mapUserRowToSafeUser(teacherRows[0]);
+  if (cleanLower === 'classteacher' || cleanLower === 'class_teacher') {
+    const ctRows = await pg.select().from(schema.users).where(eq(schema.users.username, 'classteacher')).limit(1);
+    if (ctRows.length > 0) {
+      const safe = mapUserRowToSafeUser(ctRows[0]);
+      return enrichUserWithClassTeacherInfo(safe);
+    }
   }
-  if (cleanLower === 'student_john' || cleanLower === 'john' || cleanLower === 'student') {
-    const studentRows = await pg.select().from(schema.users).where(eq(schema.users.role, 'STUDENT')).limit(1);
-    if (studentRows.length > 0) return mapUserRowToSafeUser(studentRows[0]);
+  if (cleanLower === 'teacher' || cleanLower === 'teacher_alan' || cleanLower === 'alan') {
+    const teacherRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'teacher'), and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'TEACHER')))).limit(1);
+    if (teacherRows.length > 0) {
+      const safe = mapUserRowToSafeUser(teacherRows[0]);
+      return enrichUserWithClassTeacherInfo(safe);
+    }
+  }
+  if (cleanLower === 'student' || cleanLower === 'student_john' || cleanLower === 'john') {
+    const studentRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'student'), eq(schema.users.role, 'STUDENT'))).limit(1);
+    if (studentRows.length > 0) {
+      const safe = mapUserRowToSafeUser(studentRows[0]);
+      return enrichUserWithClassTeacherInfo(safe);
+    }
   }
 
   return null;

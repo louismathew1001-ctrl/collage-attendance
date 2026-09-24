@@ -3,6 +3,7 @@ import {
   text,
   varchar,
   integer,
+  numeric,
   boolean,
   timestamp,
   jsonb,
@@ -68,6 +69,7 @@ export const departments = pgTable(
     id: text('id').primaryKey(),
     code: varchar('code', { length: 20 }).notNull().unique(),
     name: text('name').notNull(),
+    type: varchar('type', { length: 30 }).notNull().default('ACADEMIC'), // 'ACADEMIC' | 'ADMINISTRATIVE'
     hodFacultyId: text('hod_faculty_id'),
     established: integer('established').notNull().default(2000),
     location: text('location').notNull().default('Main Campus'),
@@ -77,9 +79,34 @@ export const departments = pgTable(
   },
   (table) => [
     index('idx_departments_code').on(table.code),
+    index('idx_departments_type').on(table.type),
     uniqueIndex('unq_dept_active_hod')
       .on(table.hodFacultyId)
       .where(sql`"hod_faculty_id" IS NOT NULL AND "is_active" = true`),
+  ]
+);
+
+// 3b. Programmes (Decoupled Programme/Course entity)
+export const programmes = pgTable(
+  'programmes',
+  {
+    id: text('id').primaryKey(),
+    departmentId: text('department_id')
+      .notNull()
+      .references(() => departments.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    code: varchar('code', { length: 20 }).notNull().unique(),
+    level: varchar('level', { length: 20 }).notNull().default('UG'), // 'UG' | 'PG' | 'DIPLOMA'
+    durationYears: integer('duration_years').notNull().default(3),
+    totalSemesters: integer('total_semesters').notNull().default(6),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_programmes_dept').on(table.departmentId),
+    index('idx_programmes_code').on(table.code),
+    index('idx_programmes_level').on(table.level),
   ]
 );
 
@@ -92,6 +119,7 @@ export const classes = pgTable(
     departmentId: text('department_id')
       .notNull()
       .references(() => departments.id, { onDelete: 'restrict' }),
+    programmeId: text('programme_id'), // Decoupling Department and Programme/Course
     semester: integer('semester').notNull(),
     year: integer('year').notNull(),
     yearLabel: text('year_label').notNull(),
@@ -103,6 +131,7 @@ export const classes = pgTable(
   },
   (table) => [
     index('idx_classes_dept').on(table.departmentId),
+    index('idx_classes_programme').on(table.programmeId),
     index('idx_classes_year').on(table.year),
     index('idx_classes_academic_year').on(table.academicYear),
   ]
@@ -214,6 +243,9 @@ export const facultyAssignments = pgTable(
     subjectId: text('subject_id')
       .notNull()
       .references(() => subjects.id, { onDelete: 'restrict' }),
+    programmeId: text('programme_id'),
+    semester: integer('semester'),
+    academicSession: varchar('academic_session', { length: 20 }).default('2026-2027'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
@@ -223,6 +255,9 @@ export const facultyAssignments = pgTable(
     index('idx_faculty_assignments_class').on(table.classId),
   ]
 );
+
+// Alias / View table reference for faculty_subject_assignments
+export const facultySubjectAssignments = facultyAssignments;
 
 // 9. Class Teacher Assignments
 export const classTeacherAssignments = pgTable(
@@ -235,6 +270,7 @@ export const classTeacherAssignments = pgTable(
     departmentId: text('department_id')
       .notNull()
       .references(() => departments.id, { onDelete: 'restrict' }),
+    classId: text('class_id').references(() => classes.id, { onDelete: 'restrict' }),
     academicYear: integer('academic_year').notNull(),
     academicSession: varchar('academic_session', { length: 20 }).notNull(),
     isActive: boolean('is_active').notNull().default(true),
@@ -250,6 +286,59 @@ export const classTeacherAssignments = pgTable(
     uniqueIndex('unq_active_class_teacher')
       .on(table.departmentId, table.academicYear, table.academicSession)
       .where(sql`"is_active" = true`),
+  ]
+);
+
+// 9b. Temporary Substitute Teaching Assignments
+export const temporarySubstituteAssignments = pgTable(
+  'temporary_substitute_assignments',
+  {
+    id: text('id').primaryKey(),
+    substituteFacultyId: text('substitute_faculty_id')
+      .notNull()
+      .references(() => faculty.id, { onDelete: 'restrict' }),
+    classId: text('class_id')
+      .notNull()
+      .references(() => classes.id, { onDelete: 'restrict' }),
+    subjectId: text('subject_id')
+      .notNull()
+      .references(() => subjects.id, { onDelete: 'restrict' }),
+    validFrom: timestamp('valid_from').notNull(),
+    validUntil: timestamp('valid_until').notNull(),
+    authorizedBy: text('authorized_by').notNull(),
+    reason: text('reason'),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_temp_sub_faculty').on(table.substituteFacultyId),
+    index('idx_temp_sub_class').on(table.classId),
+    index('idx_temp_sub_validity').on(table.validFrom, table.validUntil),
+  ]
+);
+
+// 9c. Mark Audit Logs
+export const markAuditLogs = pgTable(
+  'mark_audit_logs',
+  {
+    id: text('id').primaryKey(),
+    actorUserId: text('actor_user_id').notNull(),
+    actorFacultyId: text('actor_faculty_id'),
+    classId: text('class_id').notNull(),
+    studentId: text('student_id').notNull(),
+    subjectId: text('subject_id').notNull(),
+    examId: text('exam_id').notNull(),
+    previousMark: numeric('previous_mark', { precision: 5, scale: 2 }),
+    newMark: numeric('new_mark', { precision: 5, scale: 2 }),
+    action: text('action').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_mark_audit_exam').on(table.examId),
+    index('idx_mark_audit_student').on(table.studentId),
+    index('idx_mark_audit_actor').on(table.actorUserId),
+    index('idx_mark_audit_class').on(table.classId),
   ]
 );
 
