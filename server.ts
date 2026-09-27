@@ -12,8 +12,8 @@ import { isPostgresMode } from './server/db/flags.ts';
 
 async function startServer() {
   const app = express();
-  // AI Studio preview dev server must always run on port 3000
-  const PORT = 3000;
+  // Dynamic port binding from Render with local development fallback
+  const PORT = Number(process.env.PORT) || 3000;
 
   // 1. Disable technology disclosure headers
   app.disable('x-powered-by');
@@ -40,14 +40,65 @@ async function startServer() {
     })
   );
 
+  // 2b. Global Path Traversal & Dotfile Access Mitigation
+  app.use((req, res, next) => {
+    const rawUrl = (req.originalUrl || req.url || req.path || '').toLowerCase();
+    let decoded = '';
+    try {
+      decoded = decodeURIComponent(rawUrl).toLowerCase();
+    } catch {
+      decoded = rawUrl;
+    }
+    const p = (req.path || '').toLowerCase();
+
+    const isSuspicious =
+      p.startsWith('/.') ||
+      p.includes('/..') ||
+      p.includes('..%2f') ||
+      p.includes('%2e%2e') ||
+      p.includes('/etc/') ||
+      p.includes('passwd') ||
+      p.includes('win.ini') ||
+      p.includes('/proc/') ||
+      rawUrl.startsWith('/.') ||
+      rawUrl.includes('/.') ||
+      rawUrl.includes('/..') ||
+      rawUrl.includes('..%2f') ||
+      rawUrl.includes('%2e%2e') ||
+      rawUrl.includes('/etc/') ||
+      rawUrl.includes('passwd') ||
+      decoded.startsWith('/.') ||
+      decoded.includes('/.') ||
+      decoded.includes('/..') ||
+      decoded.includes('..') ||
+      decoded.includes('/etc/') ||
+      decoded.includes('passwd');
+
+    if (isSuspicious) {
+      res.status(403).json({ error: 'Access denied: Path traversal or dotfile access prohibited.' });
+      return;
+    }
+    next();
+  });
+
   // 3. Strict Request Body Size Limits (mitigates unbounded body memory exhaustion)
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
+  // 3b. Malformed JSON Body Parsing Error Handler
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof SyntaxError && 'status' in err && (err as any).status === 400) {
+      res.status(400).json({ error: 'Malformed JSON payload.' });
+      return;
+    }
+    next(err);
+  });
+
   // 4. Rate Limiting Middleware (reusing express-rate-limit without duplicate middleware)
+  const isProd = process.env.NODE_ENV === 'production';
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 60, // 60 attempts per 15 minutes per IP
+    max: isProd ? 60 : 500, // 60 attempts in production, 500 in dev/test to allow comprehensive automated security test suites
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many authentication attempts. Please wait 15 minutes before retrying.' },

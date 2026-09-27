@@ -326,8 +326,11 @@ export async function resetPasswordInPg(
     }
   }
 
-  // Class Teacher RBAC: Own class students only
+  // Class Teacher RBAC: Own class students only (Subject teachers strictly forbidden)
   if (actor.role === 'FACULTY' && actor.facultyPosition !== 'HOD') {
+    if (!actor.isClassTeacher) {
+      throw new Error('FORBIDDEN: Subject teachers are not authorized to reset passwords. Only assigned Class Teachers may reset passwords.');
+    }
     if (targetUser.role !== 'STUDENT') {
       throw new Error('FORBIDDEN: Class Teachers can only reset Student passwords.');
     }
@@ -621,6 +624,9 @@ export async function changeOwnPasswordInPg(
       updatedAt: now,
     })
     .where(eq(schema.users.id, userId));
+
+  // Revoke all existing sessions so previous session tokens cannot be replayed or hijacked
+  await revokeAllSessionsForUserInPg(userId);
 
   await recordAuditLog({
     actorId: user.id,

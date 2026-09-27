@@ -488,6 +488,13 @@ class ApiClient {
     return this.request(`/api/notifications/${id}/read`, { method: 'PATCH' });
   }
 
+  public async markNotificationAsUnread(id: string): Promise<{
+    success: boolean;
+    notification: AppNotification;
+  }> {
+    return this.request(`/api/notifications/${id}/unread`, { method: 'PATCH' });
+  }
+
   public async markAllNotificationsAsRead(): Promise<{ success: boolean; message: string }> {
     return this.request('/api/notifications/read-all', { method: 'POST' });
   }

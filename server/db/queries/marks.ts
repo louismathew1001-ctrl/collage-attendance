@@ -3,6 +3,7 @@ import * as schema from '../schema.ts';
 import { eq, and, inArray, desc } from 'drizzle-orm';
 import { MarkResult, User } from '../../../src/types.ts';
 import { getTeacherAssignedClassIdsFromPg } from './faculty.ts';
+import { recordAuditLog } from './auditLog.ts';
 
 export function mapMarkRow(row: typeof schema.marks.$inferSelect): MarkResult {
   return {
@@ -138,6 +139,8 @@ export async function recordMarkAuditLog(data: {
 }): Promise<void> {
   const pg = getDb();
   const id = `audit-mark-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+  
+  // 1. Detailed immutable mark-history ledger
   await pg.insert(schema.markAuditLogs).values({
     id,
     actorUserId: data.actorUserId,
@@ -150,6 +153,27 @@ export async function recordMarkAuditLog(data: {
     newMark: String(data.newMark),
     action: data.action,
     createdAt: new Date(),
+  });
+
+  // 2. Centralized security & activity audit log for Principal & HOD visibility
+  await recordAuditLog({
+    actorId: data.actorUserId,
+    actorName: data.actorFacultyId || data.actorUserId,
+    actorRole: 'FACULTY',
+    action: data.action,
+    targetType: 'MARK',
+    targetId: `${data.examId}:${data.studentId}`,
+    details: {
+      actorUserId: data.actorUserId,
+      actorFacultyId: data.actorFacultyId || null,
+      classId: data.classId,
+      studentId: data.studentId,
+      subjectId: data.subjectId,
+      examId: data.examId,
+      previousMark: data.previousMark !== undefined && data.previousMark !== null ? Number(data.previousMark) : null,
+      newMark: Number(data.newMark),
+      timestamp: new Date().toISOString(),
+    },
   });
 }
 

@@ -119,10 +119,25 @@ apiRouter.get('/auth/me', async (req: Request, res: Response) => {
 
 // Login by email/username and password
 apiRouter.post('/auth/login', async (req: Request, res: Response) => {
-  const { identifier, username, email, password, rememberMe } = req.body;
-  const loginId = (identifier || username || email || '').trim();
+  const { identifier, username, email, password, rememberMe } = req.body || {};
+  const rawId = identifier ?? username ?? email;
 
-  // Missing fields validation
+  // Type confusion and missing fields validation
+  if (
+    rawId === undefined ||
+    rawId === null ||
+    typeof rawId !== 'string' ||
+    password === undefined ||
+    password === null ||
+    typeof password !== 'string'
+  ) {
+    res.status(400).json({ error: 'Please enter your username or email and password as valid text strings.' });
+    return;
+  }
+
+  const loginId = rawId.trim();
+
+  // Empty fields validation
   if (!loginId || !password) {
     res.status(400).json({ error: 'Please enter your username or email and password.' });
     return;
@@ -271,7 +286,10 @@ apiRouter.post('/auth/change-password', requireAuth, async (req: Request, res: R
 
   try {
     await pgQueries.changeOwnPasswordInPg(user.id, currentPassword, newPassword);
-    res.json({ success: true, message: 'Password changed successfully.' });
+    const freshSession = isPostgresMode()
+      ? await pgQueries.createSessionInPg(user.id, false)
+      : db.createSession(user.id, false);
+    res.json({ success: true, message: 'Password changed successfully.', token: freshSession.token });
   } catch (err: any) {
     const msg = err.message || '';
     if (msg.includes('INVALID_CURRENT_PASSWORD')) {
@@ -454,8 +472,8 @@ apiRouter.post('/credentials/reject', requireAuth, async (req: Request, res: Res
   }
 });
 
-// Activate or deactivate user account
-apiRouter.post('/credentials/toggle-active', requireAuth, async (req: Request, res: Response) => {
+// Activate or deactivate user account (supports both POST and PATCH)
+const handleToggleActive = async (req: Request, res: Response) => {
   const user: User = (req as any).user;
   if (user.role === 'STUDENT' || (user.role === 'FACULTY' && user.facultyPosition !== 'HOD')) {
     res.status(403).json({ error: 'Access denied: Only Principal and HODs can activate/deactivate accounts.' });
@@ -483,7 +501,10 @@ apiRouter.post('/credentials/toggle-active', requireAuth, async (req: Request, r
     console.error('[API] Toggle active error:', msg);
     res.status(500).json({ error: 'Failed to update account status.' });
   }
-});
+};
+
+apiRouter.post('/credentials/toggle-active', requireAuth, handleToggleActive);
+apiRouter.patch('/credentials/toggle-active', requireAuth, handleToggleActive);
 
 // List personas for fast demo switching (disabled in production)
 apiRouter.get('/auth/personas', async (_req: Request, res: Response) => {
@@ -527,6 +548,8 @@ apiRouter.get('/auth/personas', async (_req: Request, res: Response) => {
           departmentId: u.departmentId,
           facultyId: u.facultyId,
           studentId: u.studentId,
+          isClassTeacher: u.username === 'classteacher' || Boolean(u.isClassTeacher),
+          classTeacherClassId: u.classTeacherClassId,
           detail,
         };
       });
@@ -1061,6 +1084,11 @@ apiRouter.get('/faculty', requireAuth, async (req: Request, res: Response) => {
     return;
   }
 
+  if (req.query.departmentId && !db.canAccessDepartment(user, req.query.departmentId as string)) {
+    res.status(403).json({ error: `Access denied: Cannot view faculty of department '${req.query.departmentId}'.` });
+    return;
+  }
+
   if (isPostgresReadsEnabled()) {
     try {
       const filters = {
@@ -1210,6 +1238,16 @@ apiRouter.get('/students', requireAuth, async (req: Request, res: Response) => {
   const limit = req.query.limit ? Math.min(100, Math.max(1, Number(req.query.limit))) : 50;
   const search = req.query.search as string;
 
+  if (deptFilter && !db.canAccessDepartment(user, deptFilter)) {
+    res.status(403).json({ error: `Access denied: Cannot view students of department '${deptFilter}'.` });
+    return;
+  }
+
+  if (classFilter && !db.canAccessClass(user, classFilter)) {
+    res.status(403).json({ error: `Access denied: Cannot view students of class '${classFilter}'.` });
+    return;
+  }
+
   if (isPostgresReadsEnabled()) {
     try {
       const result = await pgQueries.getStudentsFromPg(user, {
@@ -1229,7 +1267,7 @@ apiRouter.get('/students', requireAuth, async (req: Request, res: Response) => {
       });
       return;
     } catch (err: any) {
-      if (err.message?.includes('Access denied')) {
+      if (err.message?.includes('Access denied') || err.message?.includes('FORBIDDEN')) {
         res.status(403).json({ error: err.message });
         return;
       }
@@ -1398,6 +1436,28 @@ apiRouter.get('/attendance/students', requireAuth, async (req: Request, res: Res
   const user: User = (req as any).user;
   const { classId, subjectId, date, studentId, departmentId } = req.query as Record<string, string>;
 
+  // Strict RBAC authorization checks
+  if (departmentId && !db.canAccessDepartment(user, departmentId)) {
+    res.status(403).json({
+      error: `Access denied: Cannot view student attendance for department '${departmentId}'.`,
+    });
+    return;
+  }
+
+  if (classId && !db.canAccessClass(user, classId)) {
+    res.status(403).json({
+      error: `Access denied: You are not assigned/authorized to view attendance for class '${classId}'.`,
+    });
+    return;
+  }
+
+  if (studentId && !db.canAccessStudent(user, studentId)) {
+    res.status(403).json({
+      error: `Access denied: You cannot view attendance for student '${studentId}'.`,
+    });
+    return;
+  }
+
   if (isPostgresReadsEnabled()) {
     try {
       const records = await pgQueries.getAttendanceRecordsFromPg(user, {
@@ -1412,30 +1472,6 @@ apiRouter.get('/attendance/students', requireAuth, async (req: Request, res: Res
     } catch (err: any) {
       console.error('[API] PG Attendance Records Error:', err.message);
     }
-  }
-
-  // Check department access if queried
-  if (departmentId && !db.canAccessDepartment(user, departmentId)) {
-    res.status(403).json({
-      error: `Access denied: Cannot view student attendance for department '${departmentId}'.`,
-    });
-    return;
-  }
-
-  // Check class access if queried
-  if (classId && !db.canAccessClass(user, classId)) {
-    res.status(403).json({
-      error: `Access denied: You are not assigned/authorized to view attendance for class '${classId}'.`,
-    });
-    return;
-  }
-
-  // Check student access if queried
-  if (studentId && !db.canAccessStudent(user, studentId)) {
-    res.status(403).json({
-      error: `Access denied: You cannot view attendance for student '${studentId}'.`,
-    });
-    return;
   }
 
   const state = db.getState();
@@ -2386,6 +2422,43 @@ apiRouter.patch('/notifications/:id/read', requireAuth, async (req: Request, res
   res.json({ success: true, notification: updated });
 });
 
+apiRouter.patch('/notifications/:id/unread', requireAuth, async (req: Request, res: Response) => {
+  const user: User = (req as any).user;
+
+  if (isPostgresMode()) {
+    try {
+      const { getDb } = await import('./db/connection.ts');
+      const schema = await import('./db/schema.ts');
+      const { eq, and } = await import('drizzle-orm');
+      const pg = getDb();
+      const [updated] = await pg
+        .update(schema.notifications)
+        .set({ isRead: false })
+        .where(and(eq(schema.notifications.id, req.params.id), eq(schema.notifications.recipientUserId, user.id)))
+        .returning();
+
+      if (!updated) {
+        res.status(404).json({ error: 'Notification not found' });
+        return;
+      }
+      res.json({ success: true, notification: pgQueries.mapNotificationRow(updated) });
+      return;
+    } catch (err: any) {
+      console.error('[API] PG Mark Notification Unread Error:', err.message);
+      res.status(500).json({ error: 'Failed to update notification' });
+      return;
+    }
+  }
+
+  const notif = db.getState().notifications.find((n) => n.id === req.params.id && n.recipient_user_id === user.id);
+  if (!notif) {
+    res.status(404).json({ error: 'Notification not found' });
+    return;
+  }
+  notif.is_read = false;
+  res.json({ success: true, notification: notif });
+});
+
 apiRouter.post('/notifications/read-all', requireAuth, async (req: Request, res: Response) => {
   const user: User = (req as any).user;
 
@@ -2855,6 +2928,21 @@ apiRouter.get('/marks', requireAuth, async (req: Request, res: Response) => {
   const user: User = (req as any).user;
   const { examId, studentId, departmentId } = req.query as Record<string, string>;
 
+  // Security checks for department and student boundaries
+  if (departmentId && !db.canAccessDepartment(user, departmentId)) {
+    res.status(403).json({
+      error: `Access denied: Cannot view marks for department '${departmentId}'.`,
+    });
+    return;
+  }
+
+  if (studentId && !db.canAccessStudent(user, studentId)) {
+    res.status(403).json({
+      error: `Access denied: You are not authorized to view marks for student '${studentId}'.`,
+    });
+    return;
+  }
+
   if (isPostgresMode() || isPostgresReadsEnabled()) {
     try {
       const marks = await pgQueries.getMarksFromPg(user, { examId, studentId, departmentId });
@@ -2869,21 +2957,6 @@ apiRouter.get('/marks', requireAuth, async (req: Request, res: Response) => {
       res.status(500).json({ error: 'Database service unavailable. Persistent query failed.' });
       return;
     }
-  }
-
-  // Security checks for in-memory mode
-  if (departmentId && !db.canAccessDepartment(user, departmentId)) {
-    res.status(403).json({
-      error: `Access denied: Cannot view marks for department '${departmentId}'.`,
-    });
-    return;
-  }
-
-  if (studentId && !db.canAccessStudent(user, studentId)) {
-    res.status(403).json({
-      error: `Access denied: You are not authorized to view marks for student '${studentId}'.`,
-    });
-    return;
   }
 
   const state = db.getState();
@@ -2945,6 +3018,14 @@ apiRouter.post('/marks', requireAuth, async (req: Request, res: Response) => {
     return;
   }
 
+  // Subject teachers and non-class-teachers are strictly forbidden from marks entry
+  if (user.role === 'FACULTY' && !user.isClassTeacher) {
+    res.status(403).json({
+      error: 'Forbidden: Only the officially assigned Class Teacher may enter or edit marks. Subject teachers and other faculty are not authorized.',
+    });
+    return;
+  }
+
   if (!examId || !Array.isArray(entries)) {
     res.status(400).json({ error: 'examId and entries array are required.' });
     return;
@@ -2982,6 +3063,79 @@ apiRouter.post('/marks', requireAuth, async (req: Request, res: Response) => {
         targetId: examId,
         details: { examId, entriesCount: entries.length, facultyId: user.facultyId },
       });
+
+      // Dispatch MARK_DISTRIBUTION notifications
+      try {
+        const { getDb } = await import('./db/connection.ts');
+        const schema = await import('./db/schema.ts');
+        const { eq, inArray } = await import('drizzle-orm');
+        const pg = getDb();
+        const examRows = await pg.select().from(schema.exams).where(eq(schema.exams.id, examId)).limit(1);
+        const examObj = examRows[0];
+        let subjectName = 'Course Assessment';
+        if (examObj?.subjectId) {
+          const subRows = await pg.select().from(schema.subjects).where(eq(schema.subjects.id, examObj.subjectId)).limit(1);
+          if (subRows[0]?.name) subjectName = subRows[0].name;
+        }
+
+        const validMarks = entries.filter((e: any) => typeof e.markObtained === 'number' && Number.isFinite(e.markObtained));
+        const totalMarks = validMarks.reduce((sum: number, e: any) => sum + e.markObtained, 0);
+        const classAvg = validMarks.length > 0 ? totalMarks / validMarks.length : 0;
+        const maxMark = examObj?.maximumMark || 100;
+        const avgPct = maxMark > 0 ? ((classAvg / maxMark) * 100).toFixed(1) : '0';
+
+        const studentIds = entries.map((e: any) => e.studentId);
+        if (studentIds.length > 0) {
+          const stuRows = await pg.select().from(schema.students).where(inArray(schema.students.id, studentIds));
+          const stuMap = new Map(stuRows.map((s) => [s.id, s]));
+
+          for (const entry of entries) {
+            const stu = stuMap.get(entry.studentId);
+            if (stu?.userId) {
+              await pgQueries.createNotificationInPg({
+                recipientUserId: stu.userId,
+                type: 'MARK_DISTRIBUTION',
+                title: `New Mark Distribution: ${examObj?.name || 'Assessment'}`,
+                message: `Your score for ${examObj?.name || 'Exam'} (${subjectName}) has been published: ${entry.markObtained}/${maxMark}. Class average: ${avgPct}%.`,
+                metadata: {
+                  examId,
+                  examName: examObj?.name || 'Exam',
+                  subjectName,
+                  marksObtained: entry.markObtained,
+                  maximumMark: maxMark,
+                  classAverage: Number(avgPct),
+                },
+              });
+            }
+          }
+        }
+
+        // Notify Department HOD
+        if (examObj?.departmentId) {
+          const deptRows = await pg.select().from(schema.departments).where(eq(schema.departments.id, examObj.departmentId)).limit(1);
+          if (deptRows[0]?.hodFacultyId) {
+            const hodRows = await pg.select().from(schema.faculty).where(eq(schema.faculty.id, deptRows[0].hodFacultyId)).limit(1);
+            if (hodRows[0]?.userId && hodRows[0].userId !== user.id) {
+              await pgQueries.createNotificationInPg({
+                recipientUserId: hodRows[0].userId,
+                recipientFacultyId: deptRows[0].hodFacultyId,
+                type: 'MARK_DISTRIBUTION',
+                title: `Mark Distribution: ${examObj?.name || 'Exam'} (${subjectName})`,
+                message: `Class Teacher ${user.name} submitted marks for ${entries.length} students in ${examObj?.name || 'Exam'}. Class average: ${avgPct}%.`,
+                metadata: {
+                  examId,
+                  examName: examObj?.name || 'Exam',
+                  subjectName,
+                  totalStudents: entries.length,
+                  classAverage: Number(avgPct),
+                },
+              });
+            }
+          }
+        }
+      } catch (notifErr: any) {
+        console.warn('[NOTIF] Failed to emit mark distribution notifications:', notifErr.message);
+      }
 
       res.json({ success: true, updated: result.updatedCount });
       return;
@@ -3042,8 +3196,8 @@ apiRouter.patch('/marks/:id', requireAuth, async (req: Request, res: Response) =
     res.status(403).json({ error: 'Forbidden: Faculty account required.' });
     return;
   }
-  if (typeof markObtained !== 'number' || isNaN(markObtained)) {
-    res.status(400).json({ error: 'markObtained must be a valid number.' });
+  if (typeof markObtained !== 'number' || isNaN(markObtained) || !Number.isFinite(markObtained)) {
+    res.status(400).json({ error: 'markObtained must be a valid finite number.' });
     return;
   }
 
@@ -3350,6 +3504,35 @@ apiRouter.patch('/leaves/:leaveId', requireAuth, async (req: Request, res: Respo
         targetId: leaveId,
         details: { status, remarks, facultyId: leave.facultyId, departmentId: leave.departmentId },
       });
+
+      // Dispatch LEAVE_APPROVAL notification to the applicant faculty
+      try {
+        const { getDb } = await import('./db/connection.ts');
+        const schema = await import('./db/schema.ts');
+        const { eq } = await import('drizzle-orm');
+        const pg = getDb();
+        const applicantRows = await pg.select().from(schema.faculty).where(eq(schema.faculty.id, leave.facultyId)).limit(1);
+        if (applicantRows[0]?.userId) {
+          await pgQueries.createNotificationInPg({
+            recipientUserId: applicantRows[0].userId,
+            recipientFacultyId: leave.facultyId,
+            type: 'LEAVE_APPROVAL',
+            title: status === 'APPROVED' ? 'Leave Request Approved' : 'Leave Request Rejected',
+            message: `Your leave request for ${leave.startDate} to ${leave.endDate} (${leave.reason || 'Leave'}) has been ${status.toLowerCase()} by ${user.name} (${user.facultyPosition === 'HOD' ? 'HOD' : 'Principal'}).${remarks ? ` Remarks: "${remarks}"` : ''}`,
+            metadata: {
+              leaveId,
+              status,
+              leaveType: leave.reason || 'Leave',
+              startDate: leave.startDate,
+              endDate: leave.endDate,
+              reviewedBy: user.name,
+              remarks,
+            },
+          });
+        }
+      } catch (leaveNotifErr: any) {
+        console.warn('[NOTIF] Failed to emit leave notification:', leaveNotifErr.message);
+      }
 
       res.json({ success: true, leave: updated });
       return;
@@ -4082,6 +4265,22 @@ export const securityTestSuites: SecurityTestItem[] = [
     testType: 'BLOCKED',
     category: 'Credential RBAC',
   },
+  // 19. Subject Teacher attempting to enter / edit marks
+  {
+    id: 'sec-19',
+    title: 'Subject Teacher attempting to enter or edit marks',
+    description: 'Subject Teacher attempts to post marks for class batch (Only assigned Class Teacher permitted)',
+    actor: {
+      username: 'teacher',
+      role: 'FACULTY',
+      description: 'Prof. Nikhil Chopra (Subject Teacher)',
+    },
+    endpoint: '/api/marks',
+    method: 'POST',
+    expectedStatus: 403,
+    testType: 'BLOCKED',
+    category: 'Academic Marks RBAC',
+  },
 ];
 
 // Endpoint to execute the security test suite
@@ -4266,6 +4465,13 @@ apiRouter.post('/security/run-tests', requireAuth, async (req: Request, res: Res
       message = canAccessDept
         ? 'Allowed to access department credentials'
         : 'Blocked: HODs may only access credentials for their own department';
+    } else if (test.id === 'sec-19') {
+      // Subject Teacher attempting to enter/edit marks
+      const isClassTeacher = Boolean(user.isClassTeacher);
+      actualStatus = isClassTeacher ? 200 : 403;
+      message = isClassTeacher
+        ? 'Allowed to enter marks (Class Teacher authorized)'
+        : 'Blocked: Only officially assigned Class Teacher may enter or edit marks (Subject teachers restricted)';
     }
 
     const passed = actualStatus === test.expectedStatus;

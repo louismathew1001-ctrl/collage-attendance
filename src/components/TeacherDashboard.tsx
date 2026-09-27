@@ -33,7 +33,10 @@ import {
   X,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
+  Lock,
 } from 'lucide-react';
+import { TeacherRbacTestScenario } from './TeacherRbacTestScenario.tsx';
 import {
   MarkAttendanceModal,
   CreateExamModal,
@@ -257,15 +260,36 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab, o
               <CalendarCheck className="w-4 h-4" />
               <span>Mark Attendance</span>
             </button>
+            {currentUser?.isClassTeacher && (
+              <button
+                onClick={() => setShowCreateExam(true)}
+                className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1.5 shadow-sm transition"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Assessment</span>
+              </button>
+            )}
             <button
-              onClick={() => setShowCreateExam(true)}
-              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1.5 shadow-sm transition"
+              id="btn-header-verify-rbac"
+              onClick={() => {
+                const elem = document.getElementById('test-scenario-subject-teacher-rbac');
+                if (elem) {
+                  elem.scrollIntoView({ behavior: 'smooth' });
+                } else if (onNavigateTab) {
+                  onNavigateTab('overview');
+                }
+              }}
+              className="px-3.5 py-2 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white rounded-lg text-xs font-semibold flex items-center space-x-1.5 shadow-sm transition"
+              title="Verify Subject Teacher Tab RBAC Scenario"
             >
-              <Plus className="w-4 h-4" />
-              <span>Create Assessment</span>
+              <ShieldCheck className="w-4 h-4 text-purple-200" />
+              <span>Verify Tab RBAC</span>
             </button>
           </div>
         </div>
+
+        {/* Live RBAC Verification Test Scenario for Subject vs Class Teacher */}
+        <TeacherRbacTestScenario onNavigateTab={onNavigateTab} />
 
         {/* 4 Key Performance Metrics */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -512,16 +536,31 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab, o
         <div className="p-6 bg-white border border-slate-200 rounded-xl shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Active Exam Assessments</h3>
-              <p className="text-xs text-slate-500">Continuous internal evaluation and marks</p>
+              <div className="flex items-center space-x-2">
+                <h3 className="text-sm font-bold text-slate-900">Active Exam Assessments</h3>
+                {!currentUser?.isClassTeacher && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    Read-Only (Subject Teacher)
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500">
+                {!currentUser?.isClassTeacher
+                  ? 'Continuous internal evaluation review • Marks modification restricted to Class Teacher'
+                  : 'Continuous internal evaluation and marks'}
+              </p>
             </div>
-            <button
-              onClick={() => setShowCreateExam(true)}
-              className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center space-x-1"
-            >
-              <span>Configure Assessment</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            {currentUser?.isClassTeacher ? (
+              <button
+                onClick={() => setShowCreateExam(true)}
+                className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center space-x-1"
+              >
+                <span>Configure Assessment</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <span className="text-[11px] font-medium text-slate-400">Class Teacher Managed</span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -565,13 +604,28 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab, o
                     </div>
                   </div>
 
-                  <button
-                    onClick={() => setSelectedExamForMarks(exam)}
-                    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center justify-center space-x-1.5 shadow-xs transition"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Enter / Edit Marks</span>
-                  </button>
+                  {!currentUser?.isClassTeacher ? (
+                    <button
+                      onClick={() => {
+                        alert(
+                          'Academic Marks Entry Restricted: Only the officially designated Class Teacher has administrative authority to enter, update, or edit marks for this class batch. Your role is Subject Teacher (authorized for attendance recording).',
+                        );
+                      }}
+                      className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-500 rounded-lg text-xs font-semibold flex items-center justify-center space-x-1.5 border border-slate-200 transition"
+                      title="Marks Entry Restricted to Class Teacher"
+                    >
+                      <Lock className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Marks Entry Restricted (Class Teacher Only)</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setSelectedExamForMarks(exam)}
+                      className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center justify-center space-x-1.5 shadow-xs transition"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Enter / Edit Marks</span>
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -1167,6 +1221,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab, o
               </button>
             )}
           </div>
+
+          {/* Test Scenario Card */}
+          <TeacherRbacTestScenario onNavigateTab={onNavigateTab} />
         </div>
       );
     }
@@ -1481,6 +1538,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ activeTab, o
   // CREDENTIALS / CLASS PASSWORDS TAB
   if (activeTab === 'credentials') {
     return <CredentialManagementView />;
+  }
+
+  // RBAC TEST SCENARIO DEDICATED TAB
+  if (activeTab === 'rbac-test' || activeTab === 'test-scenario') {
+    return (
+      <div className="space-y-6">
+        <TeacherRbacTestScenario onNavigateTab={onNavigateTab} />
+      </div>
+    );
   }
 
   return null;

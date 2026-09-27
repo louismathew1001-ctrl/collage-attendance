@@ -259,34 +259,62 @@ export interface ClassTeacherAssignment {
   is_active: boolean;
 }
 
+export type NotificationType =
+  | 'ATTENDANCE_RECORDED'
+  | 'MARK_DISTRIBUTION'
+  | 'ATTENDANCE_WARNING'
+  | 'LEAVE_APPROVAL'
+  | 'ROSTER_CHANGE'
+  | 'LEAVE_APPLICATION'
+  | 'SYSTEM';
+
 export interface AppNotification {
   id: string;
   recipient_user_id: string;
   recipient_faculty_id?: string;
-  type: 'ATTENDANCE_RECORDED' | 'ROSTER_CHANGE' | 'LEAVE_APPLICATION' | 'SYSTEM';
+  type: NotificationType;
   title: string;
   message: string;
   attendance_session_id?: string;
   is_read: boolean;
   created_at: string;
   metadata?: {
-    departmentId: string;
-    departmentCode: string;
-    departmentName: string;
-    academicYear: number;
-    academicYearLabel: string;
-    subjectId: string;
-    subjectName: string;
+    departmentId?: string;
+    departmentCode?: string;
+    departmentName?: string;
+    academicYear?: number;
+    academicYearLabel?: string;
+    subjectId?: string;
+    subjectName?: string;
     subjectCode?: string;
-    teacherName: string;
-    teacherId: string;
-    date: string;
-    time: string;
-    presentCount: number;
-    absentCount: number;
-    lateCount: number;
-    excusedCount: number;
-    totalCount: number;
+    teacherName?: string;
+    teacherId?: string;
+    date?: string;
+    time?: string;
+    presentCount?: number;
+    absentCount?: number;
+    lateCount?: number;
+    excusedCount?: number;
+    totalCount?: number;
+    // Mark distribution fields
+    examId?: string;
+    examName?: string;
+    marksObtained?: number;
+    maximumMark?: number;
+    classAverage?: number;
+    // Attendance warning fields
+    attendancePercentage?: number;
+    requiredPercentage?: number;
+    classesAttended?: number;
+    classesTotal?: number;
+    // Leave approval fields
+    leaveId?: string;
+    leaveType?: string;
+    leaveStatus?: 'APPROVED' | 'REJECTED' | 'PENDING';
+    startDate?: string;
+    endDate?: string;
+    reviewedBy?: string;
+    remarks?: string;
   };
 }
 

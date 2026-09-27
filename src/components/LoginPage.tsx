@@ -313,7 +313,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   : 'College database active with 4,000 students and 61 faculty across 14 academic departments.'}
               </p>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                 <button
                   type="button"
                   onClick={() => instantLogin('principal')}
@@ -346,9 +346,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => instantLogin('teacher')}
+                  disabled={isLoading || actionLoading}
+                  className="py-1.5 px-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-semibold text-[11px] flex items-center justify-center space-x-1 transition disabled:opacity-50"
+                  title="Sign in as Normal Subject Teacher (Attendance only • Not Class Teacher)"
+                >
+                  <span>Subject Teacher</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => instantLogin('student')}
                   disabled={isLoading || actionLoading}
-                  className="py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold text-[11px] flex items-center justify-center space-x-1 transition disabled:opacity-50"
+                  className="py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold text-[11px] flex items-center justify-center space-x-1 transition disabled:opacity-50 col-span-2 sm:col-span-1"
                   title="Sign in as Student"
                 >
                   <span>Student</span>
@@ -472,7 +482,39 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   </div>
                 </div>
 
-                {/* 4. Student Demo Account */}
+                {/* 4. Subject Teacher Demo Account (Normal Teacher, Not Class Teacher) */}
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-purple-300 flex items-center gap-1.5">
+                      <span>Prof. Nikhil Chopra</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-purple-950 text-purple-300 border border-purple-800">
+                        SUBJECT TEACHER
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Username: <span className="text-slate-200 font-mono font-semibold">teacher</span>
+                      <span className="ml-2 text-slate-500">• English (Attendance Only • Not Class Teacher)</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fillTestAccount('teacher')}
+                      className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition"
+                    >
+                      Fill
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => instantLogin('teacher')}
+                      className="px-3 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold transition"
+                    >
+                      Sign In
+                    </button>
+                  </div>
+                </div>
+
+                {/* 5. Student Demo Account */}
                 <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
                   <div>
                     <div className="font-semibold text-sky-300 flex items-center gap-1.5">

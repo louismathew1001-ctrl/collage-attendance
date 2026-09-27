@@ -7,6 +7,7 @@ import {
   FacultyLeaveApplication,
   AppNotification,
 } from '../../../src/types.ts';
+import { recordAuditLog } from './auditLog.ts';
 
 // ----------------------------------------------------
 // 1. FACULTY ATTENDANCE WRITES (Requirement 25)
@@ -126,9 +127,18 @@ export async function submitMarksInPg(
   const exam = examRows[0];
 
   // 3. Validate marks boundaries (Requirement 20: 0 <= mark <= maximumMark)
+  const seenStudentIds = new Set<string>();
   for (const entry of entries) {
-    if (typeof entry.markObtained !== 'number' || isNaN(entry.markObtained)) {
-      return { success: false, updatedCount: 0, error: 'Mark must be a valid number.' };
+    if (!entry || typeof entry.studentId !== 'string') {
+      return { success: false, updatedCount: 0, error: 'Invalid student entry in marks payload.' };
+    }
+    if (seenStudentIds.has(entry.studentId)) {
+      return { success: false, updatedCount: 0, error: `Duplicate student entry in marks payload: ${entry.studentId}` };
+    }
+    seenStudentIds.add(entry.studentId);
+
+    if (typeof entry.markObtained !== 'number' || isNaN(entry.markObtained) || !Number.isFinite(entry.markObtained)) {
+      return { success: false, updatedCount: 0, error: 'Mark must be a valid finite number.' };
     }
     if (entry.markObtained < 0 || entry.markObtained > exam.maximumMark) {
       return {
@@ -150,8 +160,8 @@ export async function submitMarksInPg(
     .from(schema.students)
     .where(inArray(schema.students.id, studentIds));
 
-  if (students.length === 0) {
-    return { success: false, updatedCount: 0, error: 'No valid students found for mark entry.' };
+  if (students.length === 0 || students.length !== entries.length) {
+    return { success: false, updatedCount: 0, error: 'One or more student records not found for mark entry.' };
   }
 
   // Get active class assignments for this class teacher
@@ -167,6 +177,13 @@ export async function submitMarksInPg(
   const authorizedClassIds = new Set(ctaRows.map((r) => r.classId).filter(Boolean));
 
   for (const s of students) {
+    if (s.classId !== exam.classId) {
+      return {
+        success: false,
+        updatedCount: 0,
+        error: `FORBIDDEN_STUDENT_CLASS_MISMATCH: Student '${s.name}' belongs to class '${s.classId}' but exam is for class '${exam.classId}'.`,
+      };
+    }
     const studentClassId = exam.classId || s.classId;
     if (!studentClassId || !authorizedClassIds.has(studentClassId)) {
       return {
@@ -219,7 +236,7 @@ export async function submitMarksInPg(
           },
         });
 
-      // Permanent Audit Log
+      // Permanent Audit Log in detailed mark_audit_logs
       await tx.insert(schema.markAuditLogs).values({
         id: `audit-mark-${Date.now()}-${entry.studentId}-${Math.random().toString(36).substring(2, 6)}`,
         actorUserId: actorUserId || enteredByFacultyId,
@@ -232,6 +249,27 @@ export async function submitMarksInPg(
         newMark: String(entry.markObtained),
         action: isUpdate ? 'MARK_UPDATED' : 'MARK_CREATED',
         createdAt: new Date(),
+      });
+
+      // Centralized audit_logs entry
+      await recordAuditLog({
+        actorId: actorUserId || enteredByFacultyId,
+        actorName: enteredByFacultyId,
+        actorRole: 'FACULTY',
+        action: isUpdate ? 'MARK_UPDATED' : 'MARK_CREATED',
+        targetType: 'MARK',
+        targetId: `${examId}:${entry.studentId}`,
+        details: {
+          actorUserId: actorUserId || enteredByFacultyId,
+          actorFacultyId: enteredByFacultyId,
+          classId: studentClassId,
+          studentId: entry.studentId,
+          subjectId: exam.subjectId,
+          examId,
+          previousMark: prevMark !== null ? Number(prevMark) : null,
+          newMark: Number(entry.markObtained),
+          timestamp: new Date().toISOString(),
+        },
       });
 
       updatedCount++;

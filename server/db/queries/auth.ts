@@ -103,8 +103,12 @@ export async function findUserByIdentifierFromPg(
     const hodRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'hod'), and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'HOD')))).limit(1);
     if (hodRows.length > 0) return hodRows[0];
   }
-  if (cleanLower === 'classteacher' || cleanLower === 'class_teacher' || cleanLower === 'teacher' || cleanLower === 'teacher_alan' || cleanLower === 'alan') {
-    const teacherRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'classteacher'), and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'TEACHER')))).limit(1);
+  if (cleanLower === 'classteacher' || cleanLower === 'class_teacher') {
+    const teacherRows = await pg.select().from(schema.users).where(eq(schema.users.username, 'classteacher')).limit(1);
+    if (teacherRows.length > 0) return teacherRows[0];
+  }
+  if (cleanLower === 'teacher' || cleanLower === 'subjectteacher' || cleanLower === 'subject_teacher' || cleanLower === 'teacher_alan' || cleanLower === 'alan') {
+    const teacherRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'teacher'), eq(schema.users.username, 'subjectteacher'))).limit(1);
     if (teacherRows.length > 0) return teacherRows[0];
   }
   if (cleanLower === 'student' || cleanLower === 'student_john' || cleanLower === 'john') {
@@ -337,8 +341,8 @@ export async function getUserByUsernameFromPg(username: string): Promise<User | 
       return enrichUserWithClassTeacherInfo(safe);
     }
   }
-  if (cleanLower === 'teacher' || cleanLower === 'teacher_alan' || cleanLower === 'alan') {
-    const teacherRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'teacher'), and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'TEACHER')))).limit(1);
+  if (cleanLower === 'teacher' || cleanLower === 'subjectteacher' || cleanLower === 'subject_teacher' || cleanLower === 'teacher_alan' || cleanLower === 'alan') {
+    const teacherRows = await pg.select().from(schema.users).where(or(eq(schema.users.username, 'teacher'), eq(schema.users.username, 'subjectteacher'), and(eq(schema.users.role, 'FACULTY'), eq(schema.users.facultyPosition, 'TEACHER')))).limit(1);
     if (teacherRows.length > 0) {
       const safe = mapUserRowToSafeUser(teacherRows[0]);
       return enrichUserWithClassTeacherInfo(safe);

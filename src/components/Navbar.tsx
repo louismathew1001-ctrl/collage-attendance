@@ -212,11 +212,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                       {personas.map((p) => {
                         const isCurrent = currentUser?.username === p.username;
                         let roleBadge = 'bg-slate-100 text-slate-700';
+                        let roleLabel: string = p.role === 'FACULTY' ? (p.facultyPosition || 'FACULTY') : p.role;
                         if (p.role === 'ADMIN') roleBadge = 'bg-indigo-100 text-indigo-800';
                         if (p.role === 'FACULTY' && p.facultyPosition === 'HOD')
                           roleBadge = 'bg-amber-100 text-amber-800';
-                        if (p.role === 'FACULTY' && p.facultyPosition === 'TEACHER')
-                          roleBadge = 'bg-emerald-100 text-emerald-800';
+                        if (p.role === 'FACULTY' && p.facultyPosition === 'TEACHER') {
+                          if (p.isClassTeacher || p.username === 'classteacher') {
+                            roleBadge = 'bg-emerald-100 text-emerald-800';
+                            roleLabel = 'CLASS TEACHER';
+                          } else {
+                            roleBadge = 'bg-purple-100 text-purple-800';
+                            roleLabel = 'SUBJECT TEACHER';
+                          }
+                        }
                         if (p.role === 'STUDENT') roleBadge = 'bg-sky-100 text-sky-800';
 
                         return (
@@ -240,7 +248,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                                   {p.name}
                                 </span>
                                 <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${roleBadge}`}>
-                                  {p.role === 'FACULTY' ? p.facultyPosition : p.role}
+                                  {roleLabel}
                                 </span>
                               </div>
                               <p className="text-[11px] text-slate-500 truncate mt-0.5">

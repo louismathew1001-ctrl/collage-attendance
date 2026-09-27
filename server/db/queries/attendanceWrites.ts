@@ -124,13 +124,25 @@ export async function saveAttendanceSessionInPg(
 
   const isAssigned = assignedTeachingRows.length > 0;
   const isSubstitute = substituteRows.length > 0;
-  const isLegacySubjectMatch = facultyRecord.subjectId === subjectId;
 
-  if (!isAssigned && !isSubstitute && !isPrincipal && !isHOD && !isLegacySubjectMatch) {
-    throw new AttendanceValidationError(
-      'FORBIDDEN_NOT_ASSIGNED: Faculty member is not assigned to teach this subject/class and has no active temporary substitute authorization.',
-      403
-    );
+  // Strict check: If classId is specified, faculty MUST have an active teaching assignment
+  // or active substitute assignment for that specific class. Being a Class Teacher or having a generic
+  // subject match does not automatically grant attendance rights to unassigned lectures.
+  if (input.classId) {
+    if (!isAssigned && !isSubstitute) {
+      throw new AttendanceValidationError(
+        'FORBIDDEN_NOT_ASSIGNED: Faculty member is not assigned to teach this subject/class and has no active temporary substitute authorization.',
+        403
+      );
+    }
+  } else {
+    const isLegacySubjectMatch = facultyRecord.subjectId === subjectId;
+    if (!isAssigned && !isSubstitute && !isPrincipal && !isHOD && !isLegacySubjectMatch) {
+      throw new AttendanceValidationError(
+        'FORBIDDEN_NOT_ASSIGNED: Faculty member is not assigned to teach this subject/class and has no active temporary substitute authorization.',
+        403
+      );
+    }
   }
 
   // Verify subject exists
@@ -204,15 +216,31 @@ export async function saveAttendanceSessionInPg(
   let lateCount = 0;
   let excusedCount = 0;
 
+  const allowedStatuses = new Set(['PRESENT', 'ABSENT', 'LATE', 'EXCUSED']);
+  const seenStudentIds = new Set<string>();
+
   for (const rec of studentRecords) {
-    if (!validStudentIdSet.has(rec.studentId)) {
-      continue; // Skip or ignore student IDs not belonging to the department & year cohort
+    if (!rec || typeof rec.studentId !== 'string') {
+      throw new AttendanceValidationError('Invalid student record in submission payload.', 400);
     }
-    const status = rec.status ? (rec.status.toUpperCase() as AttendanceStatus) : 'PRESENT';
-    if (status === 'PRESENT') presentCount++;
-    else if (status === 'ABSENT') absentCount++;
-    else if (status === 'LATE') lateCount++;
-    else if (status === 'EXCUSED') excusedCount++;
+    if (seenStudentIds.has(rec.studentId)) {
+      throw new AttendanceValidationError(`Duplicate student ID detected in attendance submission: ${rec.studentId}`, 400);
+    }
+    seenStudentIds.add(rec.studentId);
+
+    if (!validStudentIdSet.has(rec.studentId)) {
+      throw new AttendanceValidationError(`Student ${rec.studentId} does not belong to this department/cohort or is inactive.`, 400);
+    }
+
+    const rawStatus = (rec.status || 'PRESENT').toString().toUpperCase();
+    if (!allowedStatuses.has(rawStatus)) {
+      throw new AttendanceValidationError(`Invalid attendance status '${rec.status}' for student ${rec.studentId}. Allowed: PRESENT, ABSENT, LATE, EXCUSED`, 400);
+    }
+
+    if (rawStatus === 'PRESENT') presentCount++;
+    else if (rawStatus === 'ABSENT') absentCount++;
+    else if (rawStatus === 'LATE') lateCount++;
+    else if (rawStatus === 'EXCUSED') excusedCount++;
   }
   const totalStudents = presentCount + absentCount + lateCount + excusedCount;
 
@@ -398,6 +426,40 @@ export async function saveAttendanceSessionInPg(
           totalStudents,
         },
       });
+    }
+
+    // Recipient 3: Absent students receive Attendance Shortage Warnings
+    const absentRecords = studentRecords.filter((r) => r.status === 'ABSENT');
+    if (absentRecords.length > 0) {
+      const absentStudentIds = absentRecords.map((r) => r.studentId);
+      const studentRows = await tx
+        .select({ id: schema.students.id, userId: schema.students.userId, name: schema.students.name })
+        .from(schema.students)
+        .where(inArray(schema.students.id, absentStudentIds));
+
+      for (const s of studentRows) {
+        if (s.userId && !notifiedUserIds.has(s.userId)) {
+          notifiedUserIds.add(s.userId);
+          notificationsToInsert.push({
+            id: `notif-${Date.now()}-warn-${Math.floor(100 + Math.random() * 900)}`,
+            recipientUserId: s.userId,
+            type: 'ATTENDANCE_WARNING',
+            title: `Attendance Warning: ${subjectRecord.name}`,
+            message: `You were recorded ABSENT for ${subjectRecord.name} (${deptRecord.code}) on ${date} (${cleanTimeSlot}). Maintain above 75% attendance to prevent exam debarment.`,
+            attendanceSessionId: sessionId,
+            isRead: false,
+            metadata: {
+              departmentId,
+              academicYear: yearNum,
+              subjectId,
+              subjectName: subjectRecord.name,
+              date,
+              timeSlot: cleanTimeSlot,
+              requiredPercentage: 75,
+            },
+          });
+        }
+      }
     }
 
     if (notificationsToInsert.length > 0) {
